@@ -1,6 +1,6 @@
-"""Prompt templates for the generic-agent phases (`docs/spec-v1.md`).
+"""Agent-agnostic prompt templates, one per phase (`docs/spec-v1.md`).
 
-A channel repo keeps one prompt per generic-agent phase at `prompts/<phase>.md`
+A channel repo keeps one prompt per phase at `prompts/<phase>.md`
 and a rework prompt at `prompts/rework.md`. Clients fill the `{{name}}`
 placeholders with `render`; a placeholder the format does not define is
 reported, never silently dropped.
@@ -15,13 +15,6 @@ from channel_format.repo import Phase
 
 PROMPTS_DIR: Final = "prompts"
 REWORK_PROMPT: Final = f"{PROMPTS_DIR}/rework.md"
-
-GENERIC_AGENT_PHASES: Final[tuple[Phase, ...]] = (
-    Phase.TOPIC_SELECTION,
-    Phase.RESEARCH,
-    Phase.SCRIPT_REVIEW,
-    Phase.PUBLICATION,
-)
 
 PLACEHOLDERS: Final = frozenset(
     {
@@ -60,9 +53,7 @@ class Rendered:
 
 
 def prompt_path(phase: Phase) -> str:
-    """The repo-relative prompt path of a generic-agent phase."""
-    if phase not in GENERIC_AGENT_PHASES:
-        raise ValueError(f"{phase.value} has no generic-agent prompt")
+    """The repo-relative prompt path of a phase."""
     return f"{PROMPTS_DIR}/{phase.value}.md"
 
 

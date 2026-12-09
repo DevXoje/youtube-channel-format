@@ -15,8 +15,8 @@ Agents write it; the client you use to approve phases writes only
 
 ## Prompts
 
-`prompts/<phase>.md` is the prompt your client gives a generic agent for phases
-1 `topic_selection`, 2 `research`, 4 `script_review` and 12 `publication`;
-`prompts/rework.md` is used when you reject a gated phase. Edit them freely; keep
+`prompts/<phase>.md` is the prompt your client gives your agent, whichever it is,
+for each of the 13 phases; `prompts/rework.md` is used when you reject a gated
+phase. Edit them freely; keep
 the `{{placeholders}}` the spec documents, since the client fills them and reports
 any it does not know.

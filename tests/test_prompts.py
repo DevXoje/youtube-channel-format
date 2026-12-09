@@ -5,11 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from channel_format import Phase, load_channel_repo
-from channel_format.contract import CONTRACT, spec
+from channel_format import PHASES, Phase, load_channel_repo
+from channel_format.contract import CONTRACT
 from channel_format.prompts import (
     AGENT_RULES,
-    GENERIC_AGENT_PHASES,
     PLACEHOLDERS,
     REWORK_PROMPT,
     prompt_path,
@@ -60,23 +59,14 @@ def test_render_rejects_values_for_unknown_placeholders() -> None:
 # --- paths -----------------------------------------------------------------
 
 
-def test_generic_agent_phases_are_1_2_4_and_12() -> None:
-    assert GENERIC_AGENT_PHASES == (
-        Phase.TOPIC_SELECTION,
-        Phase.RESEARCH,
-        Phase.SCRIPT_REVIEW,
-        Phase.PUBLICATION,
-    )
-
-
 def test_prompt_paths_are_fixed_and_app_neutral() -> None:
     assert prompt_path(Phase.RESEARCH) == "prompts/research.md"
     assert REWORK_PROMPT == "prompts/rework.md"
 
 
-def test_prompt_path_refuses_phases_without_a_generic_agent() -> None:
-    with pytest.raises(ValueError, match="script"):
-        prompt_path(Phase.SCRIPT)
+def test_every_phase_has_a_prompt_path() -> None:
+    paths = {prompt_path(phase) for phase in PHASES}
+    assert paths == {f"prompts/{phase.value}.md" for phase in PHASES}
 
 
 # --- spec ------------------------------------------------------------------
@@ -115,7 +105,7 @@ def test_template_defines_every_threshold_the_contract_reads() -> None:
                 assert name in channel.thresholds.get(item.phase, {}), name
 
 
-@pytest.mark.parametrize("phase", GENERIC_AGENT_PHASES, ids=str)
+@pytest.mark.parametrize("phase", PHASES, ids=str)
 def test_template_prompt_renders_without_unknown_placeholders(phase: Phase) -> None:
     text = (TEMPLATE / prompt_path(phase)).read_text(encoding="utf-8")
     result = render(text, _values())
@@ -132,9 +122,9 @@ def test_template_rework_prompt_uses_the_rework_reason() -> None:
     assert "<rework_reason>" in result.text
 
 
-def test_template_prompts_only_cover_generic_agent_phases() -> None:
+def test_template_has_one_prompt_per_phase_plus_rework() -> None:
     names = {path.name for path in (TEMPLATE / "prompts").iterdir()}
-    expected = {f"{phase.value}.md" for phase in GENERIC_AGENT_PHASES}
+    expected = {f"{phase.value}.md" for phase in PHASES}
     assert names == expected | {"rework.md"}
 
 
@@ -145,6 +135,8 @@ def test_placeholder_syntax_in_templates_is_always_double_braced() -> None:
         assert "{{" not in stripped and "}}" not in stripped, path.name
 
 
-def test_gated_generic_phases_can_be_reworked() -> None:
-    gated = [phase for phase in GENERIC_AGENT_PHASES if spec(phase).gated]
-    assert gated == [Phase.TOPIC_SELECTION, Phase.SCRIPT_REVIEW]
+def test_prompts_are_agent_agnostic() -> None:
+    for path in (TEMPLATE / "prompts").iterdir():
+        text = path.read_text(encoding="utf-8").lower()
+        for name in ("contentfactory", "content factory", "life-os", "claude", "codex"):
+            assert name not in text, (path.name, name)

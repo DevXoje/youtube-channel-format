@@ -1,6 +1,6 @@
 # Rework after rejection
 
-The owner rejected phase {{phase}} of video {{video}} in channel {{channel}} and
+The owner rejected gated phase {{phase}} of video {{video}} in channel {{channel}} and
 returned the video to it. Redo the phase taking the reason into account; the
 approvals of this phase and every later one have expired.
 

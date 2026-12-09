@@ -13,7 +13,7 @@ Phase rules, checks, gates and transitions are the
 ├── .channel-format/
 │   └── allowed_signers     # optional; approver public keys, written only by the owner
 ├── channel.yaml
-├── prompts/                  # generic-agent prompts, see Prompts
+├── prompts/                  # one prompt per phase, see Prompts
 │   ├── <phase>.md
 │   └── rework.md
 └── videos/
@@ -129,7 +129,7 @@ none no approval counts. Trust model, limits and migration from
 
 ## Agent rules
 
-Agents (generic or not) working on a channel repo follow these rules:
+Agents working on a channel repo follow these rules:
 
 - The channel repo is the only interface: read and push Git, nothing else.
 - Write only `video.yaml` (`phase`, `state`, `deliverables`, `assets`) and the
@@ -149,10 +149,10 @@ phase or an earlier one ([phase contract](phase-contract.md#approvals-and-rollba
 
 ## Prompts
 
-Phases 1 `topic_selection`, 2 `research`, 4 `script_review` and 12 `publication` are
-done by a generic agent from a prompt kept in the channel repo at
-`prompts/<phase>.md`. `prompts/rework.md` is the prompt for redoing a gated phase the
-owner rejected. The other phases are done by dedicated tools and get no prompt here.
+Every phase is done by the owner's agent from a prompt kept in the channel repo at
+`prompts/<phase>.md`, one per phase. `prompts/rework.md` is the prompt for redoing a
+gated phase the owner rejected. Prompts are agent-agnostic: they name no agent,
+producer or client.
 
 Prompts are Markdown with `{{name}}` placeholders (spaces inside the braces are
 allowed). The client fills them:
