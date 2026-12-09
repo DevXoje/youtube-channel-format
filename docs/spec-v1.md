@@ -3,7 +3,8 @@
 Each YouTube channel lives in its own Git repo. Agents write it; clients such as
 life-os read a local clone and write only `videos/<video-id>/approvals.yaml`. This
 page is the contract; `channel_format.load_channel_repo` is its reference reader.
-Phase rules, checks and transitions are the phase contract, not this format.
+Phase rules, checks, gates and transitions are the
+[phase contract](phase-contract.md), part of this format.
 
 ## Layout
 
@@ -12,6 +13,9 @@ Phase rules, checks and transitions are the phase contract, not this format.
 ├── .channel-format/
 │   └── allowed_signers     # optional; approver public keys, written only by the owner
 ├── channel.yaml
+├── prompts/                  # generic-agent prompts, see Prompts
+│   ├── <phase>.md
+│   └── rework.md
 └── videos/
     └── <video-id>/
         ├── video.yaml
@@ -122,6 +126,58 @@ the trust root: `channel-format verify <repo> --video ID --pin SHA256:…` (or
 `CHANNEL_FORMAT_SIGNER_PINS`) uses only keys whose fingerprint is pinned, and with
 none no approval counts. Trust model, limits and migration from
 `.lifeos/allowed_signers`: [ADR-0002](adr/0002-agent-signature-trust.md).
+
+## Agent rules
+
+Agents (generic or not) working on a channel repo follow these rules:
+
+- The channel repo is the only interface: read and push Git, nothing else.
+- Write only `video.yaml` (`phase`, `state`, `deliverables`, `assets`) and the
+  deliverable files of the phase you work on.
+- Agents never write `approvals.yaml` or anything under `.channel-format/`.
+- Advance a gated phase only on a valid signed, non-expired approval, as
+  reported by `channel-format verify`; a phase without a gate is approved when
+  all its checks pass.
+- A missing threshold is a failing check, never a default.
+
+An approval is valid when a commit reachable from `HEAD`, signed with a pinned key
+([ADR-0002](adr/0002-agent-signature-trust.md)), introduced a `decision: approved`
+record for the phase, and it is not expired: its `commit` equals the last commit
+touching the phase's deliverables, and no later rejection returned the video to this
+phase or an earlier one ([phase contract](phase-contract.md#approvals-and-rollback)).
+`channel_format.prompts.AGENT_RULES` holds the list above; a test keeps both equal.
+
+## Prompts
+
+Phases 1 `topic_selection`, 2 `research`, 4 `script_review` and 12 `publication` are
+done by a generic agent from a prompt kept in the channel repo at
+`prompts/<phase>.md`. `prompts/rework.md` is the prompt for redoing a gated phase the
+owner rejected. The other phases are done by dedicated tools and get no prompt here.
+
+Prompts are Markdown with `{{name}}` placeholders (spaces inside the braces are
+allowed). The client fills them:
+
+| Placeholder | Value |
+| --- | --- |
+| `{{channel}}` | channel id and name |
+| `{{video}}` | video id and title |
+| `{{phase}}` | phase id |
+| `{{deliverables}}` | the phase's deliverables from the phase contract |
+| `{{thresholds}}` | the phase's thresholds from `channel.yaml` |
+| `{{failing_checks}}` | checks that failed on the last run, with their reasons |
+| `{{rework_reason}}` | the owner's reason for the rejection (rework prompt) |
+| `{{agent_rules}}` | the agent rules above |
+
+`channel_format.prompts.render(template, values)` fills them and returns the text
+plus the `unknown` placeholders (not in the table) and the `missing` ones (in the
+table, without a value); both stay literal in the text. A value for a name outside
+the table is a `ValueError`. `prompt_path(phase)` gives the path of a phase's prompt.
+
+## Channel template
+
+[`template/`](../template/) is a new, empty channel repo: `channel.yaml` with every
+threshold the phase contract reads, an empty `videos/`, the base prompts and a README
+for channel owners. Copy it to start a channel.
 
 ## YAML subset
 
