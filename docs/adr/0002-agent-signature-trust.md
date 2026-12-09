@@ -75,3 +75,30 @@ approvals in force as JSON, with the same output shape and exit codes as
 - A one-commit manual migration per existing channel repo; until done, agents
   using this library block (fail closed), they never advance on a bad key.
 - Out of scope: how life-os signs approvals.
+
+## Follow-ups from the #10 security verification (issue #11) — DRAFT, pending owner decision
+
+Proposals only; nothing below is implemented until the owner decides.
+
+1. **Clone `.git/config` is not neutralised** (e.g. `gpg.ssh.program`).
+   - Proposal: **fix the signing-relevant keys, document the rest.** Git has
+     no switch to skip repo-local config, but command-line `-c` wins over it,
+     so `verify-commit` gets `gpg.ssh.program=ssh-keygen` and an empty
+     `gpg.ssh.revocationFile` next to the settings it already forces. The rest
+     of the local config is trusted: only the clone owner writes it, and a
+     push cannot.
+   - Why: a planted `gpg.ssh.program` could report any signature as good;
+     cheap to close. Cost: ~3 lines + 1 regression test (fake program in
+     `.git/config` must not make a record count).
+2. **`--pin "A,B"` is not split.**
+   - Proposal: **fix**: split `--pin` values like `CHANNEL_FORMAT_SIGNER_PINS`
+     (comma or whitespace). Fingerprints never contain either, so trust is not
+     widened; it removes a silent fail-closed surprise. Cost: 1 line in
+     `cli.py` + 1 test, help text updated.
+3. **Legacy `.lifeos/allowed_signers` ignored silently when the new file
+   exists.**
+   - Proposal: **fix**: report a problem ("`.lifeos/allowed_signers` is
+     ignored; delete it") while still reading only the new path. No trust
+     change. Cost: ~3 lines + 1 test.
+
+Alternative for any of them: accept (no change), recorded here with the reason.
