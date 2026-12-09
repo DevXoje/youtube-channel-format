@@ -1,0 +1,244 @@
+"""Agent-side verification of approval signatures (ADR-0002, life-os ADR-0006).
+
+A channel repo carries the approvers' public signing keys at
+`.channel-format/allowed_signers`, but agents can push to it, so the file is
+never trusted on its own. A key is used only when its SHA-256 fingerprint is
+in the pin list the owner gives the agent outside the channel repo (`--pin` or
+`CHANNEL_FORMAT_SIGNER_PINS`). With no key both in the file and pinned, no
+approval counts (fail closed). Offline: `git` and `ssh-keygen` only.
+"""
+
+import base64
+import binascii
+import hashlib
+import re
+import shlex
+import tempfile
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Final
+
+from channel_format.gitcmd import GitError, GitRun, git_output, run_git
+from channel_format.repo import VIDEOS_DIR, Approval, Phase, Video, load_channel_repo
+from channel_format.signing import active_approvals, split_by_history
+
+PRINCIPAL: Final = "channel-approver"
+"""Principal of approver keys in the signers file (ADR-0002)."""
+
+SIGNERS_FILE: Final = ".channel-format/allowed_signers"
+LEGACY_SIGNERS_FILE: Final = ".lifeos/allowed_signers"
+ENV_PINS: Final = "CHANNEL_FORMAT_SIGNER_PINS"
+MAX_FILE_BYTES: Final = 64 * 1024
+MAX_LINE_BYTES: Final = 8 * 1024
+_KEY_TYPE: Final = re.compile(r"^(ssh-|ecdsa-|sk-)")
+_GOOD: Final = re.compile(
+    rf'^Good "git" signature for {re.escape(PRINCIPAL)} with \S+ key '
+    r"(?P<fp>SHA256:\S+)$"
+)
+
+
+@dataclass(slots=True)
+class AgentVerdict:
+    """What an agent may rely on, and what it must ignore."""
+
+    in_force: dict[Phase, Approval] = field(default_factory=lambda: {})
+    ignored: list[Approval] = field(default_factory=lambda: [])
+    removed: list[Approval] = field(default_factory=lambda: [])
+    trusted_keys: list[str] = field(default_factory=lambda: [])
+    unpinned_keys: list[str] = field(default_factory=lambda: [])
+    problems: list[str] = field(default_factory=lambda: [])
+
+
+def fingerprint(public_key: str) -> str:
+    """`SHA256:…` of an OpenSSH public key line (same as `ssh-keygen -lf`)."""
+    tokens = public_key.split()
+    for index, token in enumerate(tokens[:-1]):
+        if _KEY_TYPE.match(token) and (blob := _decode(tokens[index + 1])):
+            return _sha256(blob)
+    raise ValueError("not an OpenSSH public key")
+
+
+def format_utc(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def describe(record: Approval) -> str:
+    return f"{record.phase.value} {record.decision.value} at {format_utc(record.at)}"
+
+
+def _sha256(blob: bytes) -> str:
+    digest = hashlib.sha256(blob).digest()
+    return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+
+
+def _decode(text: str) -> bytes | None:
+    try:
+        return base64.b64decode(text, validate=True)
+    except binascii.Error:
+        return None
+
+
+def _blob_type(blob: bytes) -> str | None:
+    """The key type an OpenSSH public key blob declares, or None if malformed."""
+    if len(blob) < 4:
+        return None
+    size = int.from_bytes(blob[:4], "big")
+    if len(blob) < 4 + size:
+        return None
+    return blob[4 : 4 + size].decode("ascii", errors="replace")
+
+
+def _approver_keys(text: str, problems: list[str]) -> list[tuple[str, str, str]]:
+    """(fingerprint, key type, base64 blob) of each `PRINCIPAL` key in the file.
+
+    The repo file is only a source of key blobs: its principals and options
+    never reach `ssh-keygen`, because shlex and ssh can read one line
+    differently. The caller rebuilds every line it hands to ssh.
+    """
+    keys: list[tuple[str, str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            tokens = shlex.split(line)
+        except ValueError:
+            problems.append("unparsable line in allowed_signers; ignored")
+            continue
+        if not tokens or PRINCIPAL not in tokens[0].split(","):
+            continue
+        rest = tokens[1:]
+        for index, token in enumerate(rest[:-1]):
+            if _KEY_TYPE.match(token):
+                blob = _decode(rest[index + 1])
+                if blob is None:
+                    problems.append("undecodable key in allowed_signers; ignored")
+                elif (declared := _blob_type(blob)) != token:
+                    problems.append(
+                        f"{_sha256(blob)}: line says {token} but the key is "
+                        f"{declared}; wrong key type, ignored"
+                    )
+                else:
+                    keys.append((_sha256(blob), token, rest[index + 1]))
+                break
+    return keys
+
+
+def _read_signers(clone: Path, problems: list[str]) -> str:
+    """The file's text, or "" when missing or over the size limits (fail closed)."""
+    try:
+        with (clone / SIGNERS_FILE).open("rb") as handle:
+            data = handle.read(MAX_FILE_BYTES + 1)
+    except OSError:
+        if (clone / LEGACY_SIGNERS_FILE).exists():
+            problems.append(
+                f"{LEGACY_SIGNERS_FILE} is no longer read; move it to "
+                f"{SIGNERS_FILE} (ADR-0002 migration); no key used"
+            )
+        return ""
+    if len(data) > MAX_FILE_BYTES:
+        problems.append(
+            f"{SIGNERS_FILE} too large (over {MAX_FILE_BYTES} bytes); no key used"
+        )
+        return ""
+    if any(len(line) > MAX_LINE_BYTES for line in data.split(b"\n")):
+        problems.append(
+            f"{SIGNERS_FILE} has a line too large (over {MAX_LINE_BYTES} bytes); "
+            "no key used"
+        )
+        return ""
+    return data.decode("utf-8", errors="replace")
+
+
+def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
+    """The key fingerprint of a good `PRINCIPAL` signature on `commit`, else None."""
+    done: GitRun = run_git(
+        clone,
+        "verify-commit",
+        "--raw",
+        commit,
+        config=("gpg.format=ssh", f"gpg.ssh.allowedSignersFile={signers}"),
+    )
+    if done.returncode != 0:
+        return None
+    for line in done.stderr.splitlines():
+        found = _GOOD.match(line)
+        if found:
+            return found["fp"]
+    return None
+
+
+def _deliverable_commits(clone: Path, video: Video) -> dict[Phase, str]:
+    """The last commit touching each phase's deliverables; empty without Git."""
+    if not (clone / ".git").exists():
+        return {}
+    commits: dict[Phase, str] = {}
+    for phase, names in video.deliverables.items():
+        paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in names]
+        commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
+        if commit.strip():
+            commits[phase] = commit.strip()
+    return commits
+
+
+def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVerdict:
+    """The approvals in force for one video, trusting only pinned keys.
+
+    Raises `FileNotFoundError` for a missing clone, `KeyError` for an unknown
+    video and `GitError` when history cannot be read.
+    """
+    if not clone.is_dir():
+        raise FileNotFoundError(clone)
+    repo = load_channel_repo(clone)
+    video = next((v for v in repo.videos if v.id == video_id), None)
+    if video is None:
+        raise KeyError(video_id)
+    pinned = {pin.strip() for pin in pins if pin.strip()}
+    verdict = AgentVerdict()
+    text = _read_signers(clone, verdict.problems)
+    trusted_lines: list[str] = []
+    for key, key_type, blob in _approver_keys(text, verdict.problems):
+        if key in pinned:
+            if key not in verdict.trusted_keys:
+                verdict.trusted_keys.append(key)
+                trusted_lines.append(f'{PRINCIPAL} namespaces="git" {key_type} {blob}')
+        elif key not in verdict.unpinned_keys:
+            verdict.unpinned_keys.append(key)
+    if not trusted_lines:
+        verdict.ignored = list(video.approvals)
+        return verdict
+    with tempfile.TemporaryDirectory() as scratch:
+        signers = Path(scratch) / "allowed_signers"
+        signers.write_text("\n".join(trusted_lines) + "\n", encoding="utf-8")
+        trusted = set(verdict.trusted_keys)
+        split = split_by_history(
+            clone,
+            video_id,
+            video.approvals,
+            lambda commit: _signer_fingerprint(clone, commit, signers) in trusted,
+        )
+    verdict.in_force = active_approvals(
+        split.records, _deliverable_commits(clone, video)
+    )
+    verdict.ignored = split.unsigned
+    verdict.removed = split.removed
+    return verdict
+
+
+def split_pins(values: Sequence[str]) -> list[str]:
+    return [pin for value in values for pin in re.split(r"[\s,]+", value) if pin]
+
+
+__all__ = [
+    "ENV_PINS",
+    "LEGACY_SIGNERS_FILE",
+    "PRINCIPAL",
+    "SIGNERS_FILE",
+    "AgentVerdict",
+    "GitError",
+    "describe",
+    "fingerprint",
+    "verify_approvals",
+]

@@ -1,6 +1,6 @@
 # 0002. Agent signature verification moves to the format library
 
-Status: proposed (issue #6, part of #1). Ports life-os
+Status: accepted (issue #6, part of #1). Ports life-os
 [ADR-0006](https://github.com/DevXoje/life-os/blob/develop/docs/decisions/0006-agent-signature-trust.md)
 and the fixes of life-os PR #70. The trust model is **unchanged**; only the
 owner of the code, the command name and the key file path change.
@@ -44,8 +44,10 @@ metadata; `docs/spec-v1.md` documents it.
    signature verifies offline (namespace `git`); removed records that were
    verified still count (`split_by_history`, ADR-0005 §4.4).
 
-The principal is internal to the rebuilt file, so it becomes the app-neutral
-`channel-approver`; this has no effect on repos or pins.
+The principal becomes the app-neutral `channel-approver` (one constant,
+`channel_format.verify.PRINCIPAL`; name chosen by the owner). Lines
+in the repo file are read only for this principal (a pinned key under another
+principal is not trusted, as in life-os), so the migration also renames it.
 
 ### 3. Command
 
@@ -56,8 +58,9 @@ approvals in force as JSON, with the same output shape and exit codes as
 ### 4. Migration for existing repos
 
 1. In each channel repo the owner moves the file in one signed commit:
-   `git mv .lifeos/allowed_signers .channel-format/allowed_signers`. Content is
-   unchanged, and pins on agent PCs stay valid (fingerprints do not change).
+   `git mv .lifeos/allowed_signers .channel-format/allowed_signers` and
+   replaces the principal `life-os` with `channel-approver` on each line. Keys
+   are unchanged, so pins on agent PCs stay valid (fingerprints do not change).
 2. The verifier reads **only** the new path. A repo still holding only
    `.lifeos/allowed_signers` fails closed (no approval counts) and the problem
    names the legacy path and this migration, so it is never silent and never
