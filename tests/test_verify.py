@@ -396,3 +396,103 @@ def test_console_script_runs(world: World) -> None:
     )
     assert done.returncode == 0
     assert "--pin" in done.stdout
+
+
+# Attack tests requested by the owner after the independent security review.
+
+
+def test_p1_legacy_file_and_legacy_env_pin_give_nothing(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.approve(world.approver)
+    legacy = world.clone / LEGACY_SIGNERS_FILE
+    legacy.parent.mkdir()
+    (world.clone / SIGNERS_FILE).rename(legacy)
+    code = main(
+        ["verify", str(world.clone), "--video", VIDEO],
+        environ={"LIFEOS_AGENT_SIGNER_PINS": fingerprint_of(world.approver)},
+    )
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["approvals"] == []
+    assert out["trusted_keys"] == []
+    assert any(LEGACY_SIGNERS_FILE in problem for problem in out["problems"])
+
+
+def test_p2_pinned_key_under_old_life_os_principal_is_not_trusted(
+    world: World,
+) -> None:
+    allowed_signers(world.clone / SIGNERS_FILE, world.approver, principal="life-os")
+    world.approve(world.approver)
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert verdict.in_force == {}
+    assert verdict.trusted_keys == []
+
+
+def _padded_file(world: World, size: int, line: int) -> bytes:
+    """Valid key line, one comment line of `line` bytes, total `size` bytes."""
+    pub = world.approver.with_suffix(".pub").read_text().strip()
+    head = f'{PRINCIPAL} namespaces="git" {pub}\n'.encode()
+    long_line = b"#" + b"x" * (line - 1) + b"\n"
+    rest = size - len(head) - len(long_line)
+    fillers = b""
+    while rest > 0:
+        chunk = min(rest, 4096)
+        fillers += b"#" * (chunk - 1) + b"\n" if chunk > 1 else b"\n"
+        rest -= chunk
+    data = head + long_line + fillers
+    assert len(data) == size
+    return data
+
+
+@pytest.mark.parametrize(
+    ("size", "line", "accepted"),
+    [
+        (64 * 1024, 8 * 1024, True),
+        (64 * 1024 + 1, 8 * 1024, False),
+        (32 * 1024, 8 * 1024 + 1, False),
+    ],
+)
+def test_p4_p5_size_limits_are_inclusive(
+    world: World, size: int, line: int, accepted: bool
+) -> None:
+    world.approve(world.approver)
+    (world.clone / SIGNERS_FILE).write_bytes(_padded_file(world, size, line))
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    if accepted:
+        assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+        assert verdict.problems == []
+    else:
+        assert verdict.in_force == {}
+        assert verdict.trusted_keys == []
+        assert any("too large" in problem for problem in verdict.problems)
+
+
+def test_p7_unsigned_merge_bringing_a_record_is_ignored(world: World) -> None:
+    git(world.clone, "checkout", "-qb", "side")
+    world.write_approval()
+    git(world.clone, "commit", "-qm", "unsigned record")
+    git(world.clone, "checkout", "-q", "main")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-edit", "side")
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert verdict.in_force == {}
+    assert len(verdict.ignored) == 1
+
+
+def test_p11_repo_without_head_is_a_git_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clone = tmp_path / "fresh"
+    shutil.copytree(FIXTURES / "channel-repo", clone)
+    key = make_key(tmp_path / "keys", "approver")
+    (clone / SIGNERS_FILE).parent.mkdir()
+    allowed_signers(clone / SIGNERS_FILE, key)
+    git(clone, "init", "-q", "-b", "main")
+    code = main(
+        ["verify", str(clone), "--video", VIDEO, "--pin", fingerprint_of(key)],
+        environ={},
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err.startswith("cannot read git history: ")
