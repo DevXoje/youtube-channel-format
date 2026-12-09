@@ -1,0 +1,357 @@
+"""Phase contract: deliverables, checks, gates and transitions per phase.
+
+The contract is data: `CONTRACT` declares, for each of the 13 phases, its
+deliverables, its automated checks with the `channel.yaml` thresholds they
+read, and whether it needs human approval. `contract_document()` renders it
+as the versioned, machine-readable document in `docs/contracts/`
+(`docs/phase-contract.md`).
+
+The format declares the checks and the channel owns their values: a threshold the
+channel does not define is a failing check, never a default. The transition
+functions are pure; they take the current status and return the next one or
+raise `TransitionError`. Clients write approvals; agents never do.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Final
+
+from channel_format.repo import (
+    PHASES,
+    Channel,
+    Phase,
+    ThresholdValue,
+    VideoState,
+)
+from channel_format.signing import active_approvals
+
+__all__ = [
+    "CONTRACT",
+    "CONTRACT_VERSION",
+    "POST_PUBLICATION_METRICS",
+    "CheckResult",
+    "CheckSpec",
+    "MetricSpec",
+    "PhaseSpec",
+    "Status",
+    "TransitionError",
+    "active_approvals",
+    "advance",
+    "approve",
+    "contract_document",
+    "evaluate",
+    "reject",
+    "spec",
+    "start",
+    "submit",
+    "thresholds",
+]
+
+CONTRACT_VERSION: Final = 1
+
+
+@dataclass(frozen=True, slots=True)
+class CheckSpec:
+    """An automated check; `thresholds` are names under the phase in channel.yaml."""
+
+    id: str
+    description: str
+    thresholds: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseSpec:
+    phase: Phase
+    deliverables: str
+    checks: tuple[CheckSpec, ...]
+    gated: bool = False
+    coming_soon: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class MetricSpec:
+    """A planned post-publication metric ; no data source collects it yet."""
+
+    id: str
+    label: str
+    description: str
+
+
+POST_PUBLICATION_METRICS: Final[tuple[MetricSpec, ...]] = (
+    MetricSpec("views", "Views", "Times the video was watched"),
+    MetricSpec(
+        "impressions", "Impressions", "Times the thumbnail was shown on YouTube"
+    ),
+    MetricSpec(
+        "ctr", "Click-through rate", "Views from impressions, divided by impressions"
+    ),
+    MetricSpec(
+        "avg_view_duration", "Average view duration", "Watch time divided by views"
+    ),
+    MetricSpec(
+        "avg_percentage_viewed",
+        "Average percentage viewed",
+        "Average view duration as a share of the video length (retention)",
+    ),
+    MetricSpec("watch_time", "Watch time", "Total hours watched"),
+    MetricSpec(
+        "subscribers_gained", "Subscribers gained", "New subscribers from this video"
+    ),
+)
+
+
+def _check(id: str, description: str, *thresholds: str) -> CheckSpec:
+    return CheckSpec(id, description, thresholds)
+
+
+_DURATION = ("min_duration_s", "max_duration_s")
+
+CONTRACT: Final[tuple[PhaseSpec, ...]] = (
+    PhaseSpec(
+        Phase.TOPIC_SELECTION,
+        "topic.md (topic, angle, audience)",
+        (
+            _check("required_fields", "topic, angle and audience are present"),
+            _check("not_duplicate", "not a duplicate of an existing channel topic"),
+        ),
+        gated=True,
+    ),
+    PhaseSpec(
+        Phase.RESEARCH,
+        "research.md plus sources",
+        (
+            _check("min_sources", "at least N sources", "min_sources"),
+            _check("claims_cited", "each claim cites a source"),
+        ),
+    ),
+    PhaseSpec(
+        Phase.SCRIPT,
+        "script.md",
+        (
+            _check("duration_in_range", "estimated duration in range", *_DURATION),
+            _check("follows_structure", "follows the channel structure"),
+        ),
+    ),
+    PhaseSpec(
+        Phase.SCRIPT_REVIEW,
+        "review.md with findings",
+        (_check("no_blocking_findings", "no open blocking findings"),),
+        gated=True,
+    ),
+    PhaseSpec(
+        Phase.STORYBOARD,
+        "storyboard.md, one scene per script block",
+        (
+            _check("script_coverage", "every script block has a scene"),
+            _check("scene_assets", "each scene lists its assets"),
+        ),
+        gated=True,
+    ),
+    PhaseSpec(
+        Phase.MEDIA,
+        "assets in the library",
+        (_check("assets_resolve", "every storyboard asset resolves by ID"),),
+    ),
+    PhaseSpec(
+        Phase.NARRATION,
+        "audio per scene",
+        (
+            _check("scenes_covered", "every scene has audio"),
+            _check("duration_in_range", "total duration in range", *_DURATION),
+            _check("no_long_silences", "no silence longer than N", "max_silence_s"),
+        ),
+    ),
+    PhaseSpec(
+        Phase.ANIMATION,
+        "render per scene",
+        (
+            _check(
+                "synced_to_narration",
+                "renders stay in sync with the narration",
+                "max_sync_offset_ms",
+            ),
+        ),
+    ),
+    PhaseSpec(
+        Phase.EXPORT,
+        "final video",
+        (
+            _check("resolution", "expected resolution", "resolution"),
+            _check("codec", "expected codec", "codec"),
+            _check("duration_in_range", "duration in range", *_DURATION),
+        ),
+    ),
+    PhaseSpec(
+        Phase.POST_PRODUCTION,
+        "video with SFX and music",
+        (
+            _check("music_licensed", "every music track has a license"),
+            _check("audio_levels", "loudness at the target", "target_lufs"),
+        ),
+        gated=True,
+    ),
+    PhaseSpec(
+        Phase.MARKETING,
+        "title, description, tags and thumbnail",
+        (
+            _check(
+                "length_limits",
+                "title, description and tags within limits",
+                "max_title_chars",
+                "max_description_chars",
+                "max_tags",
+            ),
+            _check("valid_thumbnail", "thumbnail has the expected size", "thumbnail"),
+        ),
+        gated=True,
+    ),
+    PhaseSpec(
+        Phase.PUBLICATION,
+        "YouTube video ID",
+        (_check("video_id_recorded", "the YouTube video ID is recorded"),),
+    ),
+    PhaseSpec(Phase.POST_PUBLICATION, "metrics", (), coming_soon=True),
+)
+
+_SPECS: Final = {spec.phase: spec for spec in CONTRACT}
+
+
+def spec(phase: Phase) -> PhaseSpec:
+    return _SPECS[phase]
+
+
+def contract_document() -> dict[str, object]:
+    """The machine-readable contract, as stored in docs/contracts/."""
+    return {
+        "version": CONTRACT_VERSION,
+        "states": [state.value for state in VideoState],
+        "phases": [
+            {
+                "order": index,
+                "id": item.phase.value,
+                "deliverables": item.deliverables,
+                "gated": item.gated,
+                "coming_soon": item.coming_soon,
+                "checks": [
+                    {
+                        "id": check.id,
+                        "description": check.description,
+                        "thresholds": list(check.thresholds),
+                    }
+                    for check in item.checks
+                ],
+            }
+            for index, item in enumerate(CONTRACT, start=1)
+        ],
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class CheckResult:
+    check: str
+    passed: bool
+    reason: str = ""
+
+
+def thresholds(
+    channel: Channel | None, phase: Phase, check: CheckSpec
+) -> dict[str, ThresholdValue] | CheckResult:
+    """The check's threshold values, or a failing result naming the missing ones."""
+    defined = channel.thresholds.get(phase, {}) if channel else {}
+    missing = [name for name in check.thresholds if name not in defined]
+    if missing:
+        names = ", ".join(f"{phase.value}.{name}" for name in missing)
+        return CheckResult(
+            check.id, False, f"missing threshold in channel.yaml: {names}"
+        )
+    return {name: defined[name] for name in check.thresholds}
+
+
+def evaluate(
+    channel: Channel | None, phase: Phase, results: Iterable[CheckResult]
+) -> tuple[CheckResult, ...]:
+    """One result per declared check: missing thresholds and unrun checks fail."""
+    reported = {result.check: result for result in results}
+    unknown = set(reported) - {check.id for check in spec(phase).checks}
+    if unknown:
+        raise TransitionError(f"unknown checks for {phase.value}: {sorted(unknown)}")
+    outcome: list[CheckResult] = []
+    for check in spec(phase).checks:
+        values = thresholds(channel, phase, check)
+        if isinstance(values, CheckResult):
+            outcome.append(values)
+        else:
+            outcome.append(
+                reported.get(check.id, CheckResult(check.id, False, "not run"))
+            )
+    return tuple(outcome)
+
+
+class TransitionError(ValueError):
+    """A transition the contract does not allow."""
+
+
+@dataclass(frozen=True, slots=True)
+class Status:
+    phase: Phase
+    state: VideoState
+
+
+def _require(status: Status, *states: VideoState) -> None:
+    if status.state not in states:
+        allowed = ", ".join(state.value for state in states)
+        raise TransitionError(
+            f"{status.phase.value} is {status.state.value}; expected {allowed}"
+        )
+
+
+def start(status: Status) -> Status:
+    """Begin (or resume) work on the current phase."""
+    _require(status, VideoState.PENDING, VideoState.REJECTED, VideoState.CHECKS_FAILING)
+    return Status(status.phase, VideoState.IN_PROGRESS)
+
+
+def submit(
+    status: Status, channel: Channel | None, results: Iterable[CheckResult]
+) -> Status:
+    """Report check results: failing, awaiting approval (gated) or done."""
+    _require(status, VideoState.IN_PROGRESS)
+    if not all(result.passed for result in evaluate(channel, status.phase, results)):
+        return Status(status.phase, VideoState.CHECKS_FAILING)
+    if spec(status.phase).gated:
+        return Status(status.phase, VideoState.AWAITING_APPROVAL)
+    return Status(status.phase, VideoState.APPROVED)
+
+
+def approve(
+    status: Status, channel: Channel | None, results: Iterable[CheckResult]
+) -> Status:
+    """Approve a gated phase; refused while any of its checks fail."""
+    if not spec(status.phase).gated:
+        raise TransitionError(f"{status.phase.value} has no human gate")
+    _require(status, VideoState.AWAITING_APPROVAL)
+    failing = [
+        r.check for r in evaluate(channel, status.phase, results) if not r.passed
+    ]
+    if failing:
+        raise TransitionError(f"checks failing: {', '.join(failing)}")
+    return Status(status.phase, VideoState.APPROVED)
+
+
+def reject(status: Status, return_to: Phase) -> Status:
+    """Reject a gated phase and send the video back to `return_to` or earlier."""
+    if not spec(status.phase).gated:
+        raise TransitionError(f"{status.phase.value} has no human gate")
+    _require(status, VideoState.AWAITING_APPROVAL)
+    if PHASES.index(return_to) > PHASES.index(status.phase):
+        raise TransitionError(f"cannot return to a later phase: {return_to.value}")
+    return Status(return_to, VideoState.REJECTED)
+
+
+def advance(status: Status) -> Status:
+    """Move to the next phase once the current one is approved."""
+    _require(status, VideoState.APPROVED)
+    index = PHASES.index(status.phase)
+    if index + 1 == len(PHASES):
+        raise TransitionError(f"{status.phase.value} is the last phase")
+    return Status(PHASES[index + 1], VideoState.PENDING)

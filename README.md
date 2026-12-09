@@ -2,7 +2,9 @@
 
 YouTube channel format: the contract of a channel repo and its reference
 reader, the `channel_format` package. The format is specified in
-[docs/spec-v1.md](docs/spec-v1.md); the backlog is in the issues (epic #1).
+[docs/spec-v1.md](docs/spec-v1.md) and the
+[phase contract](docs/phase-contract.md); new channels start from
+[template/](template/). The backlog is in the issues (epic #1).
 
 ## Requirements
 

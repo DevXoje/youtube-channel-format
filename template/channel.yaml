@@ -1,0 +1,29 @@
+# Channel template: replace prefix, id and name, then tune the thresholds.
+format: 1
+prefix: mychan
+id: my-channel
+name: My Channel
+thresholds:
+  research:
+    min_sources: 3
+  script:
+    min_duration_s: 240
+    max_duration_s: 480
+  narration:
+    min_duration_s: 240
+    max_duration_s: 480
+    max_silence_s: 2
+  animation:
+    max_sync_offset_ms: 100
+  export:
+    min_duration_s: 240
+    max_duration_s: 480
+    resolution: 1920x1080
+    codec: h264
+  post_production:
+    target_lufs: -14
+  marketing:
+    max_title_chars: 100
+    max_description_chars: 5000
+    max_tags: 15
+    thumbnail: 1280x720
