@@ -9,6 +9,8 @@ Phase rules, checks and transitions are the phase contract, not this format.
 
 ```text
 <channel repo>/
+├── .channel-format/
+│   └── allowed_signers     # optional; approver public keys, written only by the owner
 ├── channel.yaml
 └── videos/
     └── <video-id>/
@@ -110,6 +112,16 @@ records:
 ```
 
 `format` is `1`, with the same rule as `video.yaml`. `commit` is a full lowercase SHA-1 (40) or SHA-256 (64) hash.
+
+## `.channel-format/allowed_signers`
+
+Reserved for format-level metadata; agents must not write `.channel-format/`.
+The file is a Git allowed-signers file with one line per approver public key,
+principal `channel-approver`, `namespaces="git"`. It is a convenience copy, never
+the trust root: `channel-format verify <repo> --video ID --pin SHA256:…` (or
+`CHANNEL_FORMAT_SIGNER_PINS`) uses only keys whose fingerprint is pinned, and with
+none no approval counts. Trust model, limits and migration from
+`.lifeos/allowed_signers`: [ADR-0002](adr/0002-agent-signature-trust.md).
 
 ## YAML subset
 
