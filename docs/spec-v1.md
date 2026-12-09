@@ -21,11 +21,17 @@ Folders under `videos/` whose name starts with `.` are ignored. A missing `video
 folder means no videos. A working example is
 [`tests/fixtures/channel-repo/`](../tests/fixtures/channel-repo/).
 
+## Format version
+
+Every file (`channel.yaml`, `video.yaml`, `approvals.yaml`) declares `format: 1`.
+A missing `format` is a validation issue for that file; a different number is reported
+as unsupported, never interpreted.
+
 ## IDs
 
 - Channel, video, asset and brand IDs match `[A-Za-z0-9][A-Za-z0-9_-]*`: no dots,
   slashes or spaces.
-- The channel `prefix` matches `[a-z0-9]+`, at most 16 characters.
+- The channel `prefix` matches `[a-z0-9]+`, at most 8 characters.
 - The global video id is `<prefix>.<video-id>`, for example `math.why-primes-matter`.
   A dot cannot appear in a prefix or a video id, so it splits unambiguously.
   `channel_format.global_video_id(prefix, video_id)` builds it and
@@ -50,9 +56,9 @@ thresholds:                # phase -> threshold name -> value
     max_duration_s: 480
 ```
 
-- `format` is required. The reader understands only `1`. Any other number is
-  reported as `unsupported format version: <n>` and nothing else in the repo is read:
-  the reader never guesses how another version is laid out.
+- `format` is required, as in every file. The reader understands only `1`. Any other
+  number is reported as `unsupported format version: <n>` and nothing else in the repo
+  is read: the reader never guesses how another version is laid out.
 - `brand` and threshold names are `snake_case`.
 - `thresholds` keys must be phase IDs (below). Values are scalars: number, string or
   boolean. Which thresholds exist and what they mean is defined by the phase contract;
@@ -62,7 +68,7 @@ thresholds:                # phase -> threshold name -> value
 ## `videos/<video-id>/video.yaml`
 
 ```yaml
-schema: 1
+format: 1
 id: why-primes-matter      # = the folder name
 title: Why prime numbers matter
 phase: script_review       # current phase
@@ -75,7 +81,8 @@ assets:                    # asset library IDs used by this video
   - diagram-prime-sieve
 ```
 
-- `schema` is `1`; another value is rejected.
+- `format` is required and must be `1`. Another number is reported as
+  `unsupported format version: <n>` and only this video is skipped.
 - `phase`: `topic_selection`, `research`, `script`, `script_review`, `storyboard`,
   `media`, `narration`, `animation`, `export`, `post_production`, `marketing`,
   `publication`, `post_publication`.
@@ -92,7 +99,7 @@ assets:                    # asset library IDs used by this video
 Written only by the client. A missing file means no decisions yet.
 
 ```yaml
-schema: 1
+format: 1
 records:
   - phase: script_review
     decision: rejected       # approved | rejected
@@ -102,7 +109,7 @@ records:
     at: "2026-12-01T10:00:00Z"                          # with a time zone
 ```
 
-`schema` is `1`. `commit` is a full lowercase SHA-1 (40) or SHA-256 (64) hash.
+`format` is `1`, with the same rule as `video.yaml`. `commit` is a full lowercase SHA-1 (40) or SHA-256 (64) hash.
 
 ## YAML subset
 
@@ -120,5 +127,5 @@ path and a short reason, and only that file's entity is skipped:
 
 - a missing or invalid `channel.yaml` leaves `channel` empty and the videos readable;
 - an unsupported `format` leaves `channel` empty and reads no videos;
-- a bad `video.yaml` or `approvals.yaml` skips only that video;
+- a bad or unsupported-format `video.yaml` or `approvals.yaml` skips only that video;
 - an entry of `videos/` that is not a folder or has an invalid id is an issue.

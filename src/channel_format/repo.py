@@ -17,7 +17,6 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
-    Field,
     StringConstraints,
     ValidationError,
     model_validator,
@@ -174,12 +173,12 @@ class Approval(_Strict):
 class ApprovalsFile(_Strict):
     """The whole `approvals.yaml` file."""
 
-    schema_version: Literal[1] = Field(alias="schema")
+    format: Literal[1]
     records: tuple[Approval, ...] = ()
 
 
 class _VideoFile(_Strict):
-    schema_version: Literal[1] = Field(alias="schema")
+    format: Literal[1]
     id: _Id
     title: _Text
     phase: Phase
@@ -241,18 +240,23 @@ def load_channel_repo(root: Path) -> ChannelRepo:
 
 
 def _read_channel(path: Path) -> Channel:
+    return Channel.model_validate(_read_versioned(path))
+
+
+def _read_versioned(path: Path) -> dict[str, YamlValue]:
+    """Read a format file; another declared `format` raises, never guessed."""
     data = _read_yaml(path)
     version = data.get("format")
     is_number = isinstance(version, int | float) and not isinstance(version, bool)
     if is_number and version != FORMAT_VERSION:
         raise UnsupportedFormatError(f"unsupported format version: {version}")
-    return Channel.model_validate(data)
+    return data
 
 
 def _load_video(folder: Path, where: str, repo: ChannelRepo) -> None:
     video_where = f"{where}/{VIDEO_FILE}"
     try:
-        video = _VideoFile.model_validate(_read_yaml(folder / VIDEO_FILE))
+        video = _VideoFile.model_validate(_read_versioned(folder / VIDEO_FILE))
         if video.id != folder.name:
             raise ValueError("id does not match the folder name")
         _check_deliverables(folder, video)
@@ -263,7 +267,8 @@ def _load_video(folder: Path, where: str, repo: ChannelRepo) -> None:
     approvals_path = folder / APPROVALS_FILE
     if approvals_path.exists():
         try:
-            approvals = ApprovalsFile.model_validate(_read_yaml(approvals_path)).records
+            data = _read_versioned(approvals_path)
+            approvals = ApprovalsFile.model_validate(data).records
         except READ_ERRORS as error:
             repo.issues.append(ReadIssue(f"{where}/{APPROVALS_FILE}", describe(error)))
             return

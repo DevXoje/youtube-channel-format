@@ -120,7 +120,7 @@ def _set(path: Path, old: str, new: str) -> None:
         ("prefix: math", "prefix: Math", "prefix: String should match pattern"),
         ("prefix: math", "prefix: ma-th", "prefix: String should match pattern"),
         ("prefix: math", "prefix: ma.th", "prefix: String should match pattern"),
-        ("prefix: math", "prefix: abcdefghijklmnopq", "prefix: String should have"),
+        ("prefix: math", "prefix: abcdefghi", "prefix: String should have"),
         ("id: math-shorts", "id: math shorts", "id: String should match pattern"),
         ("name: Math Shorts\n", "", "name: Field required"),
         ("  research:\n", "  researching:\n", "thresholds.researching.[key]: Input"),
@@ -261,10 +261,41 @@ def test_unsupported_format_is_reported_and_nothing_is_guessed(
 
 
 def test_longest_prefix_is_accepted(repo: Path) -> None:
-    _set(repo / "channel.yaml", "prefix: math", "prefix: abcdefghijklmnop")
+    _set(repo / "channel.yaml", "prefix: math", "prefix: abcdefgh")
 
     loaded = load_channel_repo(repo)
 
     assert loaded.issues == []
     assert loaded.channel is not None
-    assert loaded.channel.prefix == "abcdefghijklmnop"
+    assert loaded.channel.prefix == "abcdefgh"
+
+
+@pytest.mark.parametrize("name", ["video.yaml", "approvals.yaml"])
+@pytest.mark.parametrize("version", ["2", "0", "1.5"])
+def test_unsupported_video_file_format_skips_only_that_video(
+    repo: Path, name: str, version: str
+) -> None:
+    _set(repo / f"videos/why-primes-matter/{name}", "format: 1", f"format: {version}")
+
+    loaded = load_channel_repo(repo)
+
+    assert [video.id for video in loaded.videos] == ["counting-infinity"]
+    assert loaded.issues == [
+        ReadIssue(
+            f"videos/why-primes-matter/{name}",
+            f"unsupported format version: {version}",
+        )
+    ]
+
+
+@pytest.mark.parametrize("name", ["video.yaml", "approvals.yaml"])
+def test_missing_video_file_format_is_an_issue(repo: Path, name: str) -> None:
+    _set(repo / f"videos/why-primes-matter/{name}", "format: 1\n", "")
+
+    loaded = load_channel_repo(repo)
+
+    assert [video.id for video in loaded.videos] == ["counting-infinity"]
+    (issue,) = loaded.issues
+    assert issue == ReadIssue(
+        f"videos/why-primes-matter/{name}", "format: Field required"
+    )

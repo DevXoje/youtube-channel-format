@@ -19,7 +19,7 @@ def test_build_and_parse_round_trip() -> None:
         ("Math", "why"),
         ("ma-th", "why"),
         ("", "why"),
-        ("abcdefghijklmnopq", "why"),
+        ("abcdefghi", "why"),
         ("math", "a.b"),
         ("math", ""),
         ("math", "bad id"),

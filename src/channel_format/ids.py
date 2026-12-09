@@ -7,7 +7,7 @@ ID_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
 """Channel, video and asset IDs: no dots, slashes or spaces."""
 PREFIX_PATTERN: Final = r"^[a-z0-9]+$"
 """Channel prefix: lowercase letters and digits only."""
-PREFIX_MAX_LENGTH: Final = 16
+PREFIX_MAX_LENGTH: Final = 8
 SEPARATOR: Final = "."
 """Cannot appear in a prefix or an id, so a global id splits unambiguously."""
 

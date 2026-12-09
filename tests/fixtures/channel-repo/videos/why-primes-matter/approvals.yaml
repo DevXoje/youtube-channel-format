@@ -1,5 +1,5 @@
 # Written only by life-os.
-schema: 1
+format: 1
 records:
   - phase: topic_selection
     decision: approved
