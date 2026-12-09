@@ -1,13 +1,16 @@
 """The versioned hooks enforce the branch policy documented in AGENTS.md."""
 
+import os
 import subprocess
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent.parent / ".githooks"
+# Hooks run with GIT_DIR and friends set; isolate the scratch repositories.
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
 def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", *args], cwd=repo, env=ENV, check=True, capture_output=True)
 
 
 def _repo(tmp_path: Path, branch: str) -> Path:
@@ -19,6 +22,7 @@ def _run(hook: str, repo: Path, stdin: str = "") -> subprocess.CompletedProcess[
     return subprocess.run(
         ["sh", str(HOOKS / hook)],
         cwd=repo,
+        env=ENV,
         input=stdin,
         capture_output=True,
         text=True,
