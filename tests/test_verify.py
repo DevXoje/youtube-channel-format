@@ -496,3 +496,73 @@ def test_p11_repo_without_head_is_a_git_error(
     assert code == 1
     assert captured.out == ""
     assert captured.err.startswith("cannot read git history: ")
+
+
+def test_i11_clone_gpg_ssh_program_is_not_used(world: World, tmp_path: Path) -> None:
+    """#11: a program planted in the clone's .git/config never runs."""
+    world.approve(world.approver)
+    marker = tmp_path / "planted-ran"
+    planted = tmp_path / "planted.sh"
+    planted.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    planted.chmod(0o755)
+    git(world.clone, "config", "gpg.ssh.program", str(planted))
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert not marker.exists()
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+
+
+def test_i11_clone_revocation_file_is_not_used(world: World) -> None:
+    """#11: a revocation file named in the clone's .git/config is ignored."""
+    world.approve(world.approver)
+    git(
+        world.clone,
+        "config",
+        "gpg.ssh.revocationFile",
+        str(world.approver.with_suffix(".pub")),
+    )
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.problems == []
+
+
+def test_i11_pin_flag_is_split_on_commas_and_whitespace(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.approve(world.approver)
+    pin = fingerprint_of(world.approver)
+    code = main(
+        ["verify", str(world.clone), "--video", VIDEO, "--pin", f"SHA256:other, {pin}"],
+        environ={},
+    )
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert len(out["approvals"]) == 1
+    assert out["trusted_keys"] == [pin]
+    assert out["unpinned_keys"] == []
+
+
+def test_i11_legacy_file_next_to_new_one_is_reported_as_ignored(world: World) -> None:
+    world.approve(world.approver)
+    legacy = world.clone / LEGACY_SIGNERS_FILE
+    legacy.parent.mkdir()
+    allowed_signers(legacy, world.stranger)
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.trusted_keys == [fingerprint_of(world.approver)]
+    assert verdict.problems == [
+        f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
+    ]
+
+
+def test_i11_empty_pin_flag_does_not_fall_back_to_env(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.approve(world.approver)
+    code = main(
+        ["verify", str(world.clone), "--video", VIDEO, "--pin", " , "],
+        environ={ENV_PINS: fingerprint_of(world.approver)},
+    )
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["approvals"] == []
+    assert out["trusted_keys"] == []

@@ -138,6 +138,10 @@ def _read_signers(clone: Path, problems: list[str]) -> str:
                 f"{SIGNERS_FILE} (ADR-0002 migration); no key used"
             )
         return ""
+    if (clone / LEGACY_SIGNERS_FILE).exists():
+        problems.append(
+            f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
+        )
     if len(data) > MAX_FILE_BYTES:
         problems.append(
             f"{SIGNERS_FILE} too large (over {MAX_FILE_BYTES} bytes); no key used"
@@ -159,7 +163,14 @@ def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
         "verify-commit",
         "--raw",
         commit,
-        config=("gpg.format=ssh", f"gpg.ssh.allowedSignersFile={signers}"),
+        # `-c` wins over the clone's .git/config: a planted program or
+        # revocation file never decides a signature (#11, ADR-0002).
+        config=(
+            "gpg.format=ssh",
+            f"gpg.ssh.allowedSignersFile={signers}",
+            "gpg.ssh.program=ssh-keygen",
+            "gpg.ssh.revocationFile=",
+        ),
     )
     if done.returncode != 0:
         return None
