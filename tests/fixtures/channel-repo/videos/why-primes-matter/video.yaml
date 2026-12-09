@@ -1,0 +1,17 @@
+format: 1
+id: why-primes-matter
+title: Why prime numbers matter
+phase: script_review
+state: awaiting_approval
+deliverables:
+  topic_selection:
+    - topic.md
+  research:
+    - research.md
+  script:
+    - script.md
+  script_review:
+    - review.md
+assets:
+  - brand-logo-main
+  - diagram-prime-sieve

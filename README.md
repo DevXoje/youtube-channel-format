@@ -1,7 +1,8 @@
 # youtube-channel-format
 
-YouTube channel format. Product code is not written yet; see the issues
-(epic #1) for the backlog.
+YouTube channel format: the contract of a channel repo and its reference
+reader, the `channel_format` package. The format is specified in
+[docs/spec-v1.md](docs/spec-v1.md); the backlog is in the issues (epic #1).
 
 ## Requirements
 

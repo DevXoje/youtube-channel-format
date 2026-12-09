@@ -1,0 +1,18 @@
+# Example channel repo used by the reader tests.
+format: 1
+prefix: math
+id: math-shorts
+name: Math Shorts
+brand:
+  logo: brand-logo-main
+  palette: brand-palette
+  narrator_voice: voice-narrator-warm
+thresholds:
+  research:
+    min_sources: 3
+  script:
+    min_duration_s: 240
+    max_duration_s: 480
+  export:
+    resolution: 1920x1080
+    codec: h264
