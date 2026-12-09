@@ -1,0 +1,8 @@
+# Written only by life-os.
+schema: 1
+records:
+  - phase: topic_selection
+    decision: approved
+    approver: owner@example.test
+    commit: 3f1c2a9d4b5e6f708192a3b4c5d6e7f809a1b2c3
+    at: "2026-12-01T10:00:00Z"

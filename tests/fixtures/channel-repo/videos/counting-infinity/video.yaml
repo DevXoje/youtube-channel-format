@@ -1,0 +1,8 @@
+schema: 1
+id: counting-infinity
+title: Counting to infinity
+phase: topic_selection
+state: rejected
+deliverables:
+  topic_selection:
+    - topic.md
