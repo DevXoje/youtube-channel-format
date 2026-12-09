@@ -1,0 +1,19 @@
+#!/bin/sh
+# Block direct commits on protected branches, then scan staged changes.
+branch=$(git symbolic-ref --quiet HEAD)
+status=$?
+if [ "$status" -gt 1 ]; then
+    echo "pre-commit: cannot determine current branch." >&2
+    exit 1
+fi
+case "$branch" in
+    refs/heads/main|refs/heads/master|refs/heads/develop)
+        echo "pre-commit: direct commits to ${branch#refs/heads/} are blocked; use a feature branch." >&2
+        exit 1
+        ;;
+esac
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks is required (run scripts/setup.sh)." >&2
+    exit 1
+fi
+exec gitleaks git --staged --redact --no-banner .
