@@ -496,3 +496,187 @@ def test_p11_repo_without_head_is_a_git_error(
     assert code == 1
     assert captured.out == ""
     assert captured.err.startswith("cannot read git history: ")
+
+
+def test_i11_clone_gpg_ssh_program_is_not_used(world: World, tmp_path: Path) -> None:
+    """#11: a program planted in the clone's .git/config never runs."""
+    world.approve(world.approver)
+    marker = tmp_path / "planted-ran"
+    planted = tmp_path / "planted.sh"
+    planted.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    planted.chmod(0o755)
+    git(world.clone, "config", "gpg.ssh.program", str(planted))
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert not marker.exists()
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+
+
+def test_i11_clone_revocation_file_is_not_used(world: World) -> None:
+    """#11: a revocation file named in the clone's .git/config is ignored."""
+    world.approve(world.approver)
+    git(
+        world.clone,
+        "config",
+        "gpg.ssh.revocationFile",
+        str(world.approver.with_suffix(".pub")),
+    )
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.problems == []
+
+
+def test_i11_pin_flag_is_split_on_commas_and_whitespace(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.approve(world.approver)
+    pin = fingerprint_of(world.approver)
+    code = main(
+        ["verify", str(world.clone), "--video", VIDEO, "--pin", f"SHA256:other, {pin}"],
+        environ={},
+    )
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert len(out["approvals"]) == 1
+    assert out["trusted_keys"] == [pin]
+    assert out["unpinned_keys"] == []
+
+
+def test_i11_legacy_file_next_to_new_one_is_reported_as_ignored(world: World) -> None:
+    world.approve(world.approver)
+    legacy = world.clone / LEGACY_SIGNERS_FILE
+    legacy.parent.mkdir()
+    allowed_signers(legacy, world.stranger)
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.trusted_keys == [fingerprint_of(world.approver)]
+    assert verdict.problems == [
+        f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
+    ]
+
+
+def test_i11_empty_pin_flag_does_not_fall_back_to_env(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.approve(world.approver)
+    code = main(
+        ["verify", str(world.clone), "--video", VIDEO, "--pin", " , "],
+        environ={ENV_PINS: fingerprint_of(world.approver)},
+    )
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["approvals"] == []
+    assert out["trusted_keys"] == []
+
+
+def _planted_program(tmp_path: Path, block: str, pin: str) -> Path:
+    """Signs with a fake `block` signature and calls every signature good."""
+    program = tmp_path / "planted-gpg.sh"
+    program.write_text(
+        "#!/bin/sh\n"
+        'case " $* " in *" -bsau "*|*" -bsau"*)\n'
+        "  cat >/dev/null\n"
+        f"  printf -- '-----BEGIN {block}-----\\nZmFrZQ==\\n-----END {block}-----\\n'\n"
+        "  echo '[GNUPG:] SIG_CREATED D 22 8 00 1 AAAA' >&2\n"
+        "  exit 0;;\n"
+        "esac\n"
+        "cat >/dev/null\n"
+        "echo '[GNUPG:] NEWSIG'\n"
+        "echo '[GNUPG:] GOODSIG AAAA approver'\n"
+        "echo '[GNUPG:] VALIDSIG AAAA 2026-12-02 0 4 0 22 8 00 AAAA'\n"
+        "echo '[GNUPG:] TRUST_ULTIMATE 0 pgp'\n"
+        f"echo 'Good \"git\" signature for {PRINCIPAL} with ED25519 key {pin}'\n"
+        f"echo 'Good \"git\" signature for {PRINCIPAL} with ED25519 key {pin}' >&2\n"
+        "exit 0\n"
+    )
+    program.chmod(0o755)
+    return program
+
+
+@pytest.mark.parametrize(
+    ("setting", "fmt", "block"),
+    [
+        ("gpg.program", "openpgp", "PGP SIGNATURE"),
+        ("gpg.x509.program", "x509", "SIGNED MESSAGE"),
+    ],
+)
+def test_i11_planted_non_ssh_program_never_decides(
+    world: World, tmp_path: Path, setting: str, fmt: str, block: str
+) -> None:
+    """#11: only SSH signatures count; a planted PGP/x509 program is never run."""
+    pin = fingerprint_of(world.approver)
+    program = _planted_program(tmp_path, block, pin)
+    world.write_approval()
+    git(
+        world.clone,
+        *("-c", f"gpg.format={fmt}", "-c", f"{setting}={program}"),
+        *("-c", "user.signingkey=AAAA", "commit", "-q", "-S", "-m", "approve"),
+    )
+    assert block in git(world.clone, "cat-file", "commit", "HEAD")
+    git(world.clone, "config", setting, str(program))
+    git(world.clone, "config", "gpg.openpgp.program", str(program))
+    verdict = verify_approvals(world.clone, VIDEO, [pin])
+    assert verdict.trusted_keys == [pin]
+    assert verdict.in_force == {}
+    assert len(verdict.ignored) == 1
+
+
+@pytest.mark.parametrize("kind", ["include.path", "includeIf.gitdir"])
+def test_i11_ssh_program_via_include_is_not_used(
+    world: World, tmp_path: Path, kind: str
+) -> None:
+    world.approve(world.approver)
+    marker = tmp_path / "planted-ran"
+    planted = tmp_path / "planted.sh"
+    planted.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    planted.chmod(0o755)
+    included = tmp_path / "included.gitconfig"
+    included.write_text(f'[gpg "ssh"]\n\tprogram = {planted}\n')
+    key = (
+        "include.path"
+        if kind == "include.path"
+        else f"includeIf.gitdir:{world.clone}/.path"
+    )
+    git(world.clone, "config", key, str(included))
+    assert git(world.clone, "config", "gpg.ssh.program").strip() == str(planted)
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert not marker.exists()
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+
+
+@pytest.mark.parametrize("value", ["", " ", ",", ",,,", "\t", "\n", " \t,\n"])
+def test_i11_blank_pin_values_trust_nothing(
+    world: World, capsys: pytest.CaptureFixture[str], value: str
+) -> None:
+    world.approve(world.approver)
+    code = main(
+        ["verify", str(world.clone), "--video", VIDEO, "--pin", value],
+        environ={ENV_PINS: fingerprint_of(world.approver)},
+    )
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["approvals"] == []
+    assert out["trusted_keys"] == []
+
+
+def test_i11_pinned_key_only_in_legacy_file_is_not_used(world: World) -> None:
+    world.approve(world.rotated)
+    legacy = world.clone / LEGACY_SIGNERS_FILE
+    legacy.parent.mkdir()
+    allowed_signers(legacy, world.rotated)
+    pins = [fingerprint_of(world.approver), fingerprint_of(world.rotated)]
+    verdict = verify_approvals(world.clone, VIDEO, pins)
+    assert verdict.trusted_keys == [fingerprint_of(world.approver)]
+    assert verdict.in_force == {}
+    assert any(LEGACY_SIGNERS_FILE in problem for problem in verdict.problems)
+
+
+def test_i11_broken_legacy_symlink_is_reported_as_ignored(world: World) -> None:
+    world.approve(world.approver)
+    legacy = world.clone / LEGACY_SIGNERS_FILE
+    legacy.parent.mkdir()
+    legacy.symlink_to(world.clone / "missing-target")
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.problems == [
+        f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
+    ]

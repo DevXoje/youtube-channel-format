@@ -42,7 +42,10 @@ def _parser() -> argparse.ArgumentParser:
         "--pin",
         action="append",
         default=[],
-        help=f"trusted key fingerprint (SHA256:…), repeatable; default ${ENV_PINS}",
+        help=(
+            "trusted key fingerprint (SHA256:…); repeatable, each value split on "
+            f"commas or whitespace; default ${ENV_PINS}"
+        ),
     )
     check = commands.add_parser(
         "check",
@@ -119,7 +122,7 @@ def main(
         return _check(args.repo, args.video, args.phase)
     env = os.environ if environ is None else environ
     pin_args: list[str] = args.pin
-    pins = pin_args or split_pins([env.get(ENV_PINS, "")])
+    pins = split_pins(pin_args or [env.get(ENV_PINS, "")])
     clone: Path = args.repo
     try:
         verdict = verify_approvals(clone, args.video, pins)

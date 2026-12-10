@@ -11,6 +11,7 @@ approval counts (fail closed). Offline: `git` and `ssh-keygen` only.
 import base64
 import binascii
 import hashlib
+import os
 import re
 import shlex
 import tempfile
@@ -126,18 +127,27 @@ def _approver_keys(text: str, problems: list[str]) -> list[tuple[str, str, str]]
     return keys
 
 
+def _legacy_present(clone: Path) -> bool:
+    """The legacy file exists, even as a broken symlink."""
+    return os.path.lexists(clone / LEGACY_SIGNERS_FILE)
+
+
 def _read_signers(clone: Path, problems: list[str]) -> str:
     """The file's text, or "" when missing or over the size limits (fail closed)."""
     try:
         with (clone / SIGNERS_FILE).open("rb") as handle:
             data = handle.read(MAX_FILE_BYTES + 1)
     except OSError:
-        if (clone / LEGACY_SIGNERS_FILE).exists():
+        if _legacy_present(clone):
             problems.append(
                 f"{LEGACY_SIGNERS_FILE} is no longer read; move it to "
                 f"{SIGNERS_FILE} (ADR-0002 migration); no key used"
             )
         return ""
+    if _legacy_present(clone):
+        problems.append(
+            f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
+        )
     if len(data) > MAX_FILE_BYTES:
         problems.append(
             f"{SIGNERS_FILE} too large (over {MAX_FILE_BYTES} bytes); no key used"
@@ -159,7 +169,19 @@ def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
         "verify-commit",
         "--raw",
         commit,
-        config=("gpg.format=ssh", f"gpg.ssh.allowedSignersFile={signers}"),
+        # `-c` wins over the clone's .git/config and its includes: only SSH
+        # signatures, checked by ssh-keygen with no revocation file, can count;
+        # every PGP or x509 program is `false`, so a planted program never
+        # decides a signature (#11, ADR-0002).
+        config=(
+            "gpg.format=ssh",
+            f"gpg.ssh.allowedSignersFile={signers}",
+            "gpg.ssh.program=ssh-keygen",
+            "gpg.ssh.revocationFile=",
+            "gpg.program=false",
+            "gpg.openpgp.program=false",
+            "gpg.x509.program=false",
+        ),
     )
     if done.returncode != 0:
         return None

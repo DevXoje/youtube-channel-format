@@ -28,8 +28,8 @@ metadata; `docs/spec-v1.md` documents it.
 
 1. The file is a convenience copy, never the trust root. A key counts only if
    its SHA-256 fingerprint (`SHA256:…`) is pinned outside the channel repo:
-   `--pin` (repeatable) or `CHANNEL_FORMAT_SIGNER_PINS` (comma or whitespace
-   separated).
+   `--pin` (repeatable) or `CHANNEL_FORMAT_SIGNER_PINS`, both split on
+   commas or whitespace (#11).
 2. Keys used = keys in the file ∩ pins. Empty intersection (no file, no pins,
    every key unpinned) → no approval counts (fail closed). Unpinned keys are
    reported, never used.
@@ -75,3 +75,26 @@ approvals in force as JSON, with the same output shape and exit codes as
 - A one-commit manual migration per existing channel repo; until done, agents
   using this library block (fail closed), they never advance on a bad key.
 - Out of scope: how life-os signs approvals.
+
+## Follow-ups from the #10 security verification (issue #11)
+
+Decided by the owner: fix all three.
+
+1. **Clone `.git/config`**: Git cannot skip repo-local config, but `-c` wins
+   over it (and over its `include`/`includeIf` files), so `verify-commit`
+   always runs with `gpg.ssh.program=ssh-keygen` and an empty
+   `gpg.ssh.revocationFile`, next to the forced `gpg.format` and
+   `gpg.ssh.allowedSignersFile`. Only SSH signatures count: `gpg.program`,
+   `gpg.openpgp.program` and `gpg.x509.program` are forced to `false`, so a
+   PGP or x509 signature never verifies, whatever program the clone names
+   (follow-up of the #14 security verification). The rest of the clone's local config is
+   trusted: only the clone owner writes it; a push cannot.
+2. **`--pin`**: every `--pin` value is split on commas or whitespace, like
+   `CHANNEL_FORMAT_SIGNER_PINS`. Fingerprints contain neither, so trust is not
+   widened. Given `--pin` flags still replace the variable, even if empty.
+3. **Legacy file next to the new one**: only the new path is read; the
+   problem `.lifeos/allowed_signers is ignored; delete it (ADR-0002
+   migration)` is reported, also when it is a broken symlink. A pinned key
+   found only in the legacy file is never used.
+
+Regression tests: `tests/test_verify.py::test_i11_*`.
