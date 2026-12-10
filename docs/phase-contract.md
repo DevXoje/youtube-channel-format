@@ -53,7 +53,7 @@ check the phase does not declare is an error.
 | From | Action | To |
 |---|---|---|
 | `pending`, `rejected`, `checks_failing` | start | `in_progress` |
-| `in_progress` | submit, a check fails (pending is not failing) | `checks_failing` |
+| `in_progress` | submit, a check fails (pending counts as failing only without a gate) | `checks_failing` |
 | `in_progress` | submit, all pass, no gate | `approved` |
 | `in_progress` | submit, all pass, gated | `awaiting_approval` |
 | `awaiting_approval` | owner approves (all checks pass, none pending) | `approved` |

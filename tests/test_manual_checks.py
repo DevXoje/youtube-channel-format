@@ -1,6 +1,7 @@
 """Manual media checks recorded in signed approvals (#20, ADR-0003)."""
 
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any, cast
@@ -31,7 +32,7 @@ from channel_format.contract import (
 )
 from channel_format.contract import Status as St
 from channel_format.repo import MEDIA_CHECKS, Approval, ApprovalsFile, ManualCheck
-from channel_format.verify import SIGNERS_FILE, fingerprint, verify_approvals
+from channel_format.verify import PRINCIPAL, SIGNERS_FILE, fingerprint, verify_approvals
 
 FIXTURES = Path(__file__).parent / "fixtures"
 VIDEO = "why-primes-matter"
@@ -206,6 +207,12 @@ def test_manual_export_can_be_rejected_back() -> None:
     assert after == St(Phase.NARRATION, VideoState.REJECTED)
     with pytest.raises(TransitionError, match="no human gate"):
         reject(status, Phase.NARRATION, channel("tool"))
+
+
+def test_pending_fails_submit_when_the_phase_is_not_gated() -> None:
+    status = St(Phase.NARRATION, VideoState.IN_PROGRESS)
+    after = submit(status, channel("tool"), _pending(Phase.NARRATION))
+    assert after == St(Phase.NARRATION, VideoState.CHECKS_FAILING)
 
 
 def test_a_failing_manual_verdict_still_fails_submit() -> None:
@@ -490,3 +497,131 @@ def test_never_counts_verdict_from_another_phase_approval(
     assert main(["validate", str(world.clone)]) == 1
     problems = json.loads(capsys.readouterr().out)["problems"]
     assert problems[0]["where"] == f"videos/{VIDEO}/approvals.yaml"
+
+
+# Regression tests from the independent security verification of #21
+
+
+def _record_text(world: World, at: str, **checks: str) -> str:
+    return (
+        world.approvals_text(**checks)
+        .split("records:\n", 1)[1]
+        .replace('"2026-12-02T10:00:00Z"', f'"{at}"')
+    )
+
+
+def test_never_counts_unsigned_verdicts_added_to_a_signed_record(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, resolution="pass")
+    world.commit_unsigned(resolution="pass", codec="pass", duration_in_range="pass")
+    assert world.check(capsys, world.pin) == {
+        "resolution": "pass",
+        "codec": "pending",
+        "duration_in_range": "pending",
+    }
+
+
+def test_unsigned_fail_to_pass_with_later_at_stays_fail(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, resolution="fail")
+    world.write(
+        "format: 1\nrecords:\n"
+        + _record_text(world, "2026-12-03T10:00:00Z", resolution="pass")
+    )
+    git(world.clone, "commit", "-qm", "agent edit")
+    assert world.check(capsys, world.pin)["resolution"] == "fail"
+
+
+def test_signed_rejection_expires_verdicts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **ALL_PASS)
+    world.write(
+        world.approvals_text(**ALL_PASS) + "  - phase: export\n"
+        "    decision: rejected\n"
+        "    return_to: narration\n"
+        "    approver: owner-sub\n"
+        f"    commit: {world.export_commit}\n"
+        '    at: "2026-12-03T10:00:00Z"\n'
+    )
+    signed_commit(
+        world.clone, world.approver, "reject", when="2026-12-03T10:00:00+00:00"
+    )
+    assert world.check(capsys, world.pin) == ALL_PENDING
+
+
+@pytest.mark.parametrize("flag", ["", "   ", ",", "SHA256:nope"])
+def test_pin_flag_overrides_env_and_blank_fails_closed(
+    world: World, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    world.sign(world.approver, **ALL_PASS)
+    env = {"CHANNEL_FORMAT_SIGNER_PINS": world.pin}
+    argv = ["check", str(world.clone), "--video", VIDEO, "--pin", flag]
+    assert main(argv, environ=env) == 1
+    [result] = json.loads(capsys.readouterr().out)["results"]
+    assert all(c["pending"] and not c["passed"] for c in result["checks"])
+
+
+def test_phase_override_does_not_reuse_export_verdicts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **ALL_PASS)
+    argv = ["check", str(world.clone), "--video", VIDEO, "--phase", "narration"]
+    assert main([*argv, "--pin", world.pin], environ={}) == 1
+    [result] = json.loads(capsys.readouterr().out)["results"]
+    checks = {c["check"]: c for c in result["checks"]}
+    assert checks["duration_in_range"]["pending"] is True
+    assert checks["no_long_silences"]["pending"] is True
+    assert not any(c["passed"] for c in result["checks"])
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("media_checks: tool\n", TOOL_MODE_DISABLED),
+        ("", MEDIA_MODE_MISSING),
+    ],
+)
+def test_cli_never_runs_media_tools(
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    reason: str,
+) -> None:
+    channel_yaml = world.clone / "channel.yaml"
+    channel_yaml.write_text(
+        channel_yaml.read_text().replace("media_checks: manual\n", line)
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "tool-ran"
+    for tool in ("ffprobe", "ffmpeg"):
+        fake = bin_dir / tool
+        fake.write_text(f"#!/bin/sh\ntouch {marker}\necho '{{}}'\n")
+        fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    argv = ["check", str(world.clone), "--video", VIDEO, "--pin", world.pin]
+    assert main(argv, environ={}) == 1
+    [result] = json.loads(capsys.readouterr().out)["results"]
+    assert not marker.exists()
+    assert [(c["passed"], c["pending"], c["reason"]) for c in result["checks"]] == [
+        (False, False, reason)
+    ] * 3
+
+
+def test_planted_ssh_program_does_not_validate_verdicts(
+    world: World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.stranger, **ALL_PASS)
+    planted = tmp_path / "planted-ssh.sh"
+    good = f'Good "git" signature for {PRINCIPAL} with ED25519 key {world.pin}'
+    planted.write_text(
+        f"#!/bin/sh\ncat >/dev/null\necho '{good}'\necho '{good}' >&2\nexit 0\n"
+    )
+    planted.chmod(0o755)
+    git(world.clone, "config", "gpg.ssh.program", str(planted))
+    assert world.check(capsys, world.pin) == ALL_PENDING

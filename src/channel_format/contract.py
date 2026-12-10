@@ -349,14 +349,15 @@ def submit(
 ) -> Status:
     """Report check results: failing, awaiting approval (gated) or done.
 
-    A pending manual check does not fail the submission: the owner answers it
-    when approving.
+    A pending manual check does not fail the submission of a gated phase: the
+    owner answers it when approving. Without a gate, pending is failing.
     """
     _require(status, VideoState.IN_PROGRESS)
     outcome = evaluate(channel, status.phase, results)
-    if not all(result.passed or result.pending for result in outcome):
+    is_gated = gated(status.phase, channel)
+    if not all(r.passed or (r.pending and is_gated) for r in outcome):
         return Status(status.phase, VideoState.CHECKS_FAILING)
-    if gated(status.phase, channel):
+    if is_gated:
         return Status(status.phase, VideoState.AWAITING_APPROVAL)
     return Status(status.phase, VideoState.APPROVED)
 
