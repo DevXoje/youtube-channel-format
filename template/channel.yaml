@@ -27,3 +27,6 @@ thresholds:
     max_description_chars: 5000
     max_tags: 15
     thumbnail: 1280x720
+# Media checks (narration, export, audio levels): manual = your signed verdict
+# in the approval (ADR-0003); tool (ffmpeg) is disabled for now.
+media_checks: manual

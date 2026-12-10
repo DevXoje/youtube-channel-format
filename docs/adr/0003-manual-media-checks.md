@@ -1,6 +1,6 @@
 # 0003. Manual media checks recorded in signed approvals
 
-Status: proposed (issue #20, part of #1). Awaiting the owner's OK before code.
+Status: accepted (issue #20, part of #1). The owner decided A and B below.
 
 ## Context
 
@@ -34,7 +34,7 @@ the mode of every media check above; non-media checks are unaffected.
 - `manual`: the result comes only from a signed verdict (§3).
 - Missing key: media checks fail with `missing media_checks in channel.yaml`,
   following the "no defaults" rule for thresholds. `template/channel.yaml`
-  ships `media_checks: manual`. (Decision B below.)
+  ships `media_checks: manual`. (Owner decision B.)
 
 Thresholds stay required in both modes: they tell the owner what to verify.
 
@@ -60,9 +60,16 @@ records:
   `fail`; `note` is an optional string. Anything else is a schema error
   (`validate` reports it, unknown keys rejected).
 - `checks` is allowed only on `decision: approved` records.
-- For the non-gated phases `narration` and `export`, an `approved` record may
-  exist only to carry `checks` (it must have `checks`); it does **not** add a
-  gate: those phases still advance when all their checks pass. (Decision A.)
+- Each phase's verdicts go in that phase's own approval. (Owner decision A.)
+
+### 2b. Gates: phase contract v2
+
+A phase whose media checks run in `manual` mode is gated: `narration` (7) and
+`export` (9) need the owner's approval when `media_checks: manual`;
+`post_production` stays gated in every mode. The contract document goes to
+version 2: each check has `media`, each phase `gated_when_manual`, and
+`contract.gated(phase, channel)` answers for a given channel. In tool mode (or
+with no mode) the gates are those of version 1.
 
 ### 3. Signature, binding and expiry
 
@@ -73,8 +80,9 @@ Nothing new in the trust model; the verdict rides on the record:
   commit that introduced it *exactly* (every field, `checks` included) is
   signed by a pinned key. A later commit that edits or adds a verdict to an
   existing record produces a different record, introduced by that later
-  commit: unsigned or unpinned → ignored, and the original record is no
-  longer present (removed), so neither counts. Regression tests pin both.
+  commit: unsigned or unpinned → ignored. The original signed record still
+  counts (as `removed`, per ADR-0002), so its own signed verdicts stand and
+  nothing unsigned is ever read. Regression tests pin this.
 - **Bound to the approval in force**: `check` asks `verify_approvals` for the
   in-force record of the phase and reads `checks` only from it. Ignored,
   removed and superseded records contribute nothing.
@@ -92,25 +100,25 @@ In manual mode, for each media check of the phase:
 | `verdict: fail` | fail, reason `owner verdict: fail` (+ `: <note>`) |
 | no verdict, or no record in force | **pending**, never pass |
 
-`CheckResult` gains a `pending` state (reason `waiting for owner verdict`),
-which does not count as passing. `channel-format check` takes the clone and
+`CheckResult` gains a `pending` flag (reason `waiting for owner verdict`),
+which never counts as passing. `submit` does not treat pending as failing (the
+owner answers at approval, so a gated phase reaches `awaiting_approval`), and
+`approve` refuses while any check is pending. `channel-format check` takes the clone and
 pins like `verify` (`--pin`, `CHANNEL_FORMAT_SIGNER_PINS`); with no pins every
 manual check is pending (fail closed). Enforcing "cannot approve with a
 manual check unanswered" is the client's job (life-os).
 
 ## Consequences
 
-- Spec v1, phase contract and phase-checks docs are updated with the schema
-  and the modes; `format` stays `1` (additive, optional key).
+- Spec v1, phase contract (now version 2) and phase-checks docs are updated
+  with the schema, the modes and the gates; the file `format` stays `1`
+  (additive, optional keys).
 - `check` now depends on Git and signature verification for media phases.
 - Out of scope: shipping ffmpeg in any image; the life-os UI (life-os#76).
 
-## Open decisions for the owner
+## Owner decisions
 
-- **A.** Verdicts for `narration`/`export` need a signed record although these
-  phases have no gate. Proposed: an `approved` record carrying only `checks`,
-  with no gate semantics. Alternative: put every media verdict in the
-  `post_production` approval (fewer signatures, but narration and export
-  stay pending until post-production).
-- **B.** Missing `media_checks`: fail (proposed, "no defaults") vs default to
-  `manual`.
+- **A.** `narration` and `export` become gated when their media checks are
+  manual; verdicts live in each phase's own approval (no checks-only records,
+  nothing moved to `post_production`).
+- **B.** A channel without `media_checks` fails its media checks; no default.
