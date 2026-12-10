@@ -126,13 +126,16 @@ def _check(
     repo = load_channel_repo(clone)
     videos = [v for v in repo.videos if video_id in (None, v.id)]
     # A video whose approvals.yaml is unreadable is listed failing, never
-    # dropped (ADR-0004).
+    # dropped (ADR-0004). A video that loaded has only record problems (such
+    # as a rejection without reason), reported in `issues`.
+    loaded = {v.id for v in repo.videos}
     unreadable = {
         parts[1]: issue.reason
         for issue in repo.issues
         if len(parts := issue.where.split("/")) == 3
         and parts[0] == VIDEOS_DIR
         and parts[2] == APPROVALS_FILE
+        and parts[1] not in loaded
         and video_id in (None, parts[1])
     }
     if video_id is not None and not videos and not unreadable:

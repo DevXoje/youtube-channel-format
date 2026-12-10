@@ -266,7 +266,9 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
 
 def current_rejection(records: Iterable[Approval]) -> Approval | None:
     """The latest trusted record when it is a rejection; any later decision ends it."""
-    latest = max(records, key=lambda r: r.at, default=None)
+    # Same replay order as `active_approvals`: on a tied `at`, the later wins.
+    ordered = sorted(records, key=lambda r: r.at)
+    latest = ordered[-1] if ordered else None
     if latest is None or latest.decision is not Decision.REJECTED:
         return None
     return latest

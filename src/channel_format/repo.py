@@ -50,11 +50,22 @@ type AssetId = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
 REASON_MAX_LENGTH: Final = 500
 """Longest owner reason of a rejection, in characters (#28)."""
 
+_CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _no_control(value: str) -> str:
+    """Keep newline and tab; refuse other control characters (ANSI escapes)."""
+    if _CONTROL.search(value):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
 type _Reason = Annotated[
     str,
     StringConstraints(
         strip_whitespace=True, min_length=1, max_length=REASON_MAX_LENGTH
     ),
+    AfterValidator(_no_control),
 ]
 type _Name = Annotated[str, StringConstraints(pattern=_NAME_PATTERN)]
 type _Commit = Annotated[

@@ -283,3 +283,111 @@ def test_cli_verify_without_rejection_prints_null(
         ]
     )
     assert json.loads(capsys.readouterr().out)["rejection"] is None
+
+
+# Security verification of PR #30.
+
+
+def test_check_reports_reasonless_rejection_without_unreadable_result(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _set_infinity(repo, "")
+    main(["check", str(repo), "--video", "counting-infinity"])
+    out = json.loads(capsys.readouterr().out)
+    assert [r["video"] for r in out["results"]] == ["counting-infinity"]
+    assert "problem" not in out["results"][0]
+    assert out["issues"] == [
+        {"where": INFINITY, "reason": "records.0: a rejection needs reason"}
+    ]
+
+
+def test_signed_merge_never_introduces_a_reason(world: World) -> None:
+    git(world.clone, "checkout", "-qb", "side")
+    _write(world, _rejection(world.topic_commit, "EVIL"))
+    git(world.clone, "commit", "-qm", "unsigned side")
+    git(world.clone, "checkout", "-q", "main")
+    (world.clone / "x.txt").write_text("x")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "main moves")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-commit", "side")
+    _sign(world, "signed merge")
+    assert rework_reason(_verdict(world)) is None
+
+
+@pytest.mark.parametrize("breaks", ["unreadable", "deleted"])
+def test_repair_never_launders_a_reason(world: World, breaks: str) -> None:
+    _write(world, _rejection(world.topic_commit, "signed"))
+    _sign(world)
+    path = world.clone / APPROVALS
+    if breaks == "unreadable":
+        path.write_text("format: 1\nrecords: [broken\n")
+    else:
+        path.unlink()
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "break")
+    _write(world, _rejection(world.topic_commit, "EVIL", "2026-12-09T10:00:00Z"))
+    _sign(world, "owner repairs")
+    assert rework_reason(_verdict(world)) == "signed"
+
+
+def test_unsigned_reason_absent_from_verify_json(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(world, _rejection(world.topic_commit, "signed"))
+    _sign(world)
+    _write(world, _rejection(world.topic_commit, "EVIL"))
+    git(world.clone, "commit", "-qm", "agent edit")
+    main(
+        [
+            "verify",
+            str(world.clone),
+            "--video",
+            VIDEO,
+            "--pin",
+            fingerprint_of(world.approver),
+        ]
+    )
+    text = capsys.readouterr().out
+    assert json.loads(text)["rejection"]["reason"] == "signed"
+    assert "EVIL" not in text
+
+
+def test_reason_placeholders_render_literally() -> None:
+    template = (FIXTURE.parent.parent.parent / "template" / REWORK_PROMPT).read_text()
+    out = render(
+        template,
+        {"rework_reason": "x {{agent_rules}} {{evil}}\ny", "agent_rules": "RULES"},
+    )
+    assert "x {{agent_rules}} {{evil}}\ny" in out.text
+    assert out.text.count("RULES") == 1
+
+
+def test_approval_at_the_same_time_ends_the_rejection(world: World) -> None:
+    at = "2026-12-03T10:00:00Z"
+    _write(
+        world,
+        _rejection(world.topic_commit, REASON, at),
+        _approval(world.topic_commit, at),
+    )
+    _sign(world)
+    verdict = _verdict(world)
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.rejection is None
+    assert rework_reason(verdict) is None
+
+
+@pytest.mark.parametrize(
+    "bad", ["a\x00b", "a\x08b", "a\x0bb", "a\x1fb", "a\x7fb", "a\x1b[31mred"]
+)
+def test_control_characters_in_reason_are_invalid(repo: Path, bad: str) -> None:
+    _set_infinity(repo, f"    reason: {json.dumps(bad)}\n")
+    loaded = load_channel_repo(repo)
+    assert [v.id for v in loaded.videos] == ["why-primes-matter"]
+    (issue,) = loaded.issues
+    assert issue.where == INFINITY
+    assert issue.reason.startswith("records.0.reason")
+
+
+def test_newline_and_tab_are_allowed_in_reason(repo: Path) -> None:
+    _set_infinity(repo, f"    reason: {json.dumps('a\tb\nc')}\n")
+    assert validate_repo(repo) == []

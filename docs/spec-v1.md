@@ -129,7 +129,8 @@ records:
 `reason` is the owner's reason for a rejection: required on rejection, forbidden
 on approval, non-empty after trimming, at most 500 characters. Several lines are
 written as a double-quoted string with `\n` (the YAML subset has no block
-scalars). Like every field, it is part of the record and counts only if a signed
+scalars); newline and tab are the only control characters allowed (no ANSI
+escapes). Like every field, it is part of the record and counts only if a signed
 commit introduced the record whole (ADR-0002/0004). Rejections written before
 `reason` existed are still read; `validate` and `check` report each one as
 `records.<n>: a rejection needs reason`, and no reason is ever guessed.
@@ -212,6 +213,10 @@ allowed). The client fills them:
 | `{{failing_checks}}` | checks that failed on the last run, with their reasons |
 | `{{rework_reason}}` | the signed `reason` of the current rejection (rework prompt); `channel_format.verify.rework_reason(verdict)`, `None` when there is none to give |
 | `{{agent_rules}}` | the agent rules above |
+
+Values are inserted as is: `{{…}}` text inside a value, such as a `reason`, stays
+literal and is not reported as a placeholder. Clients render a prompt once and never
+render its output again.
 
 `channel_format.prompts.render(template, values)` fills them and returns the text
 plus the `unknown` placeholders (not in the table) and the `missing` ones (in the
