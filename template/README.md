@@ -20,3 +20,14 @@ for each of the 13 phases; `prompts/rework.md` is used when you reject a gated
 phase. Edit them freely; keep
 the `{{placeholders}}` the spec documents, since the client fills them and reports
 any it does not know.
+
+## CI
+
+Run the conformance validator on every push and pull request; it reports every
+problem with its path and fails the job when there is any:
+
+```yaml
+- run: uvx --from git+https://github.com/DevXoje/youtube-channel-format@<commit> channel-format validate .
+```
+
+Pin `<commit>` to a reviewed commit of the format repo.

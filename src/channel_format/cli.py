@@ -1,4 +1,8 @@
-"""`channel-format` command line. `verify` prints the approvals in force as JSON."""
+"""`channel-format` command line.
+
+`verify` prints the approvals in force as JSON; `check` runs the phase checks;
+`validate` checks a whole repo against spec v1.
+"""
 
 import argparse
 import json
@@ -7,7 +11,9 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from channel_format.repo import PHASES
+from channel_format.checks import run_checks
+from channel_format.repo import PHASES, VIDEOS_DIR, Phase, load_channel_repo
+from channel_format.validate import validate_repo
 from channel_format.verify import (
     ENV_PINS,
     SIGNERS_FILE,
@@ -41,13 +47,79 @@ def _parser() -> argparse.ArgumentParser:
             f"commas or whitespace; default ${ENV_PINS}"
         ),
     )
+    check = commands.add_parser(
+        "check",
+        description=(
+            "Run the phase checks of a channel repo clone and print the results as "
+            "JSON; exit 1 when any check fails. Defaults: every video, each at its "
+            "current phase. Media checks need ffprobe and ffmpeg on PATH; asset "
+            "resolution needs an asset library, so it fails here."
+        ),
+    )
+    check.add_argument("repo", type=Path, help="channel repo clone")
+    check.add_argument("--video", help="video id (default: every video)")
+    check.add_argument(
+        "--phase",
+        choices=[phase.value for phase in PHASES],
+        help="phase to check (default: the video's current phase)",
+    )
+    validate = commands.add_parser(
+        "validate",
+        description=(
+            "Check a whole channel repo clone against spec v1 (files, schemas, "
+            "format versions, a prompt for every phase, ids, prefix) and print "
+            "every problem with its path as JSON; exit 1 when any. Deliverable "
+            "contents are not checked. Channel repos run it in CI."
+        ),
+    )
+    validate.add_argument("repo", type=Path, help="channel repo clone")
     return parser
+
+
+def _validate(clone: Path) -> int:
+    problems = validate_repo(clone)
+    output = {
+        "valid": not problems,
+        "problems": [{"where": p.where, "reason": p.reason} for p in problems],
+    }
+    print(json.dumps(output, indent=2))
+    return 1 if problems else 0
+
+
+def _check(clone: Path, video_id: str | None, phase: str | None) -> int:
+    repo = load_channel_repo(clone)
+    videos = [v for v in repo.videos if video_id in (None, v.id)]
+    if video_id is not None and not videos:
+        print(f"unknown video: {video_id}", file=sys.stderr)
+        return 1
+    results: list[dict[str, object]] = []
+    for video in videos:
+        target = Phase(phase) if phase else video.phase
+        checks = run_checks(clone / VIDEOS_DIR / video.id, repo.channel, video, target)
+        results.append(
+            {
+                "video": video.id,
+                "phase": target.value,
+                "passed": all(c.passed for c in checks),
+                "checks": [
+                    {"check": c.check, "passed": c.passed, "reason": c.reason}
+                    for c in checks
+                ],
+            }
+        )
+    issues = [{"where": i.where, "reason": i.reason} for i in repo.issues]
+    print(json.dumps({"results": results, "issues": issues}, indent=2))
+    return 0 if all(r["passed"] for r in results) else 1
 
 
 def main(
     argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
 ) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "validate":
+        return _validate(args.repo)
+    if args.command == "check":
+        return _check(args.repo, args.video, args.phase)
     env = os.environ if environ is None else environ
     pin_args: list[str] = args.pin
     pins = split_pins(pin_args or [env.get(ENV_PINS, "")])

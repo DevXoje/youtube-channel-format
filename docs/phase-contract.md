@@ -31,6 +31,8 @@ table below.
 
 ## Thresholds
 
+The checks run with `channel-format check`; see [phase-checks.md](phase-checks.md).
+
 The format declares the checks; the channel owns their values under
 `thresholds.<phase>.<name>` in `channel.yaml`. A threshold the channel does not define
 makes its check fail with `missing threshold in channel.yaml: <phase>.<name>`. There are
