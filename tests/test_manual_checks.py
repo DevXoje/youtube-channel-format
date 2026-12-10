@@ -492,8 +492,14 @@ def test_never_counts_verdict_from_another_phase_approval(
     )
     signed_commit(world.clone, world.approver, "a", when="2026-12-02T10:00:00+00:00")
     argv = ["check", str(world.clone), "--video", VIDEO, "--pin", world.pin]
-    assert main(argv, environ={}) == 1  # an unreadable approvals file drops the video
-    assert capsys.readouterr().err == f"unknown video: {VIDEO}\n"
+    assert main(argv, environ={}) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    [result] = json.loads(captured.out)["results"]
+    assert result["video"] == VIDEO
+    assert result["passed"] is False
+    assert result["checks"] == []
+    assert result["problem"].startswith("approvals.yaml unreadable: ")
     assert main(["validate", str(world.clone)]) == 1
     problems = json.loads(capsys.readouterr().out)["problems"]
     assert problems[0]["where"] == f"videos/{VIDEO}/approvals.yaml"
@@ -625,3 +631,13 @@ def test_planted_ssh_program_does_not_validate_verdicts(
     planted.chmod(0o755)
     git(world.clone, "config", "gpg.ssh.program", str(planted))
     assert world.check(capsys, world.pin) == ALL_PENDING
+
+
+def test_unsigned_verdict_laundered_through_a_broken_file_never_counts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    world.write(world.approvals_text(**ALL_PASS) + "  - [broken\n")
+    git(world.clone, "commit", "-qm", "agent flips a verdict and breaks the file")
+    world.sign(world.approver, **ALL_PASS)  # the owner repairs without reviewing
+    assert world.check(capsys, world.pin)["codec"] == "fail"

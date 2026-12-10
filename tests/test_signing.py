@@ -74,3 +74,18 @@ def test_without_git_nothing_counts(tmp_path: Path) -> None:
     split = split_by_history(clone, VIDEO, current, lambda _: True)
     assert split.records == []
     assert split.unsigned == current
+
+
+def test_unsigned_approval_laundered_through_a_broken_file_never_counts(
+    tmp_path: Path,
+) -> None:
+    clone, key, head = _repo(tmp_path)
+    c = head.strip()
+    _write(clone, APPROVED.format(c=c), "  - [broken\n")
+    git(clone, "commit", "-qm", "agent adds an approval and breaks the file")
+    _write(clone, APPROVED.format(c=c))
+    signed = signed_commit(clone, key, "repair", when="2026-12-02T10:00:00+00:00")
+    split = split_by_history(clone, VIDEO, _current(clone), lambda k: k == signed)
+    assert split.records == []
+    assert [r.approver for r in split.unsigned] == ["o"]
+    assert split.removed == []

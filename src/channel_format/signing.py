@@ -4,7 +4,8 @@ A record counts when a commit reachable from `HEAD` (full history, so a merge
 cannot hide a signed commit) for which the trust test holds has it in its
 `approvals.yaml` and its first parent does not. Records in the current file
 that no such commit introduced are `unsigned`; trusted records later removed
-from the file still count and are `removed`.
+from the file still count and are `removed`. A trusted commit whose parent's
+file is unreadable introduces nothing (ADR-0004).
 """
 
 from collections import Counter
@@ -35,14 +36,15 @@ class SignedApprovals:
     removed: list[Approval] = field(default_factory=lambda: [])
 
 
-def _records_at(clone: Path, revision: str, path: str) -> list[Approval]:
+def _records_at(clone: Path, revision: str, path: str) -> list[Approval] | None:
+    """Records of `path` at `revision`; `[]` if absent, `None` if unreadable."""
     done = run_git(clone, "show", f"{revision}:{path}")
     if done.returncode != 0:
         return []  # The file does not exist in that commit.
     try:
         return list(ApprovalsFile.model_validate(parse_yaml(done.stdout)).records)
     except READ_ERRORS:
-        return []  # An unreadable version introduces nothing.
+        return None
 
 
 def _subtract(items: Iterable[Approval], minus: Iterable[Approval]) -> list[Approval]:
@@ -79,7 +81,13 @@ def split_by_history(
             parents = git_output(clone, "rev-list", "--parents", "-n", "1", commit)
             parent = parents.split()[1:2]
             before = _records_at(clone, parent[0], path) if parent else []
-            trusted.extend(_subtract(_records_at(clone, commit, path), before))
+            after = _records_at(clone, commit, path)
+            if before is None or after is None:
+                # An unreadable version introduces nothing, and an unreadable
+                # parent is a break: the repairing commit inherits nothing
+                # (ADR-0004), so content laundered while broken never counts.
+                continue
+            trusted.extend(_subtract(after, before))
     return SignedApprovals(
         records=trusted,
         unsigned=_subtract(current, trusted),

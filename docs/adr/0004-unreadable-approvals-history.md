@@ -1,6 +1,7 @@
 # 0004. Unreadable approvals.yaml in history and invalid records
 
-Status: proposed (issue #23). Amends ADR-0002 §2 and ADR-0003 once accepted.
+Status: accepted (issue #23; owner chose Option 2 for A3). Amends ADR-0002 §2
+and ADR-0003 §4.
 
 ## Context
 
@@ -34,7 +35,7 @@ Consequences:
 - A missing parent file (first creation) still compares against `[]`, as today.
 - Regression tests: laundering of a verdict and of a plain approval.
 
-## Decision A3 (owner choice)
+## Decision A3: Option 2 (chosen by the owner)
 
 **Option 1 — per-record tolerance.** Parse the file record by record; invalid
 records are reported as problems and ignored, valid ones still read and go
@@ -53,7 +54,8 @@ but `check` lists the video with a clear problem (`approvals.yaml unreadable:
   until the owner repairs it; with A2, the repair then needs a separate
   signed commit for new records.
 
-**Recommendation: Option 2.** It removes the hiding (the real harm of A3),
+**Chosen: Option 2.** `check` lists the video with `passed: false`, no
+checks and `problem: "approvals.yaml unreadable: <reason>"`, and exits 1. It removes the hiding (the real harm of A3),
 keeps the reading strict and the change small, and fits A2's rule that broken
 content never counts. Option 1 is worth it only if agents commonly write
 invalid records.
