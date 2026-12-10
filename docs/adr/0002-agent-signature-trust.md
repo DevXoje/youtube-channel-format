@@ -81,15 +81,20 @@ approvals in force as JSON, with the same output shape and exit codes as
 Decided by the owner: fix all three.
 
 1. **Clone `.git/config`**: Git cannot skip repo-local config, but `-c` wins
-   over it, so `verify-commit` always runs with `gpg.ssh.program=ssh-keygen`
-   and an empty `gpg.ssh.revocationFile`, next to the forced `gpg.format` and
-   `gpg.ssh.allowedSignersFile`. The rest of the clone's local config is
+   over it (and over its `include`/`includeIf` files), so `verify-commit`
+   always runs with `gpg.ssh.program=ssh-keygen` and an empty
+   `gpg.ssh.revocationFile`, next to the forced `gpg.format` and
+   `gpg.ssh.allowedSignersFile`. Only SSH signatures count: `gpg.program`,
+   `gpg.openpgp.program` and `gpg.x509.program` are forced to `false`, so a
+   PGP or x509 signature never verifies, whatever program the clone names
+   (follow-up of the #14 security verification). The rest of the clone's local config is
    trusted: only the clone owner writes it; a push cannot.
 2. **`--pin`**: every `--pin` value is split on commas or whitespace, like
    `CHANNEL_FORMAT_SIGNER_PINS`. Fingerprints contain neither, so trust is not
    widened. Given `--pin` flags still replace the variable, even if empty.
 3. **Legacy file next to the new one**: only the new path is read; the
    problem `.lifeos/allowed_signers is ignored; delete it (ADR-0002
-   migration)` is reported.
+   migration)` is reported, also when it is a broken symlink. A pinned key
+   found only in the legacy file is never used.
 
 Regression tests: `tests/test_verify.py::test_i11_*`.
