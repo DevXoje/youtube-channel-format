@@ -105,4 +105,6 @@ A trusted commit whose first parent has an unreadable `approvals.yaml`
 introduces no records: an unreadable parent breaks the chain, so content an
 unsigned commit introduced while the file was broken never counts, even after
 a signed repair. Owner records added in the repairing commit must be signed
-again in a later commit.
+again in a later commit. The same break applies when the parent's file is
+missing after earlier signed records, and a merge commit never introduces
+records (ADR-0004, extension).

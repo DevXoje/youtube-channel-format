@@ -5,13 +5,15 @@ cannot hide a signed commit) for which the trust test holds has it in its
 `approvals.yaml` and its first parent does not. Records in the current file
 that no such commit introduced are `unsigned`; trusted records later removed
 from the file still count and are `removed`. A trusted commit whose parent's
-file is unreadable introduces nothing (ADR-0004).
+file is unreadable, or missing after signed records, introduces nothing, and a
+merge commit never introduces records (ADR-0004).
 """
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Final
 
 from channel_format.gitcmd import git_output, run_git
 from channel_format.repo import (
@@ -36,11 +38,14 @@ class SignedApprovals:
     removed: list[Approval] = field(default_factory=lambda: [])
 
 
-def _records_at(clone: Path, revision: str, path: str) -> list[Approval] | None:
-    """Records of `path` at `revision`; `[]` if absent, `None` if unreadable."""
+_ABSENT: Final = "absent"
+
+
+def _records_at(clone: Path, revision: str, path: str) -> list[Approval] | None | str:
+    """Records of `path` at `revision`; `_ABSENT` if missing, `None` if unreadable."""
     done = run_git(clone, "show", f"{revision}:{path}")
     if done.returncode != 0:
-        return []  # The file does not exist in that commit.
+        return _ABSENT
     try:
         return list(ApprovalsFile.model_validate(parse_yaml(done.stdout)).records)
     except READ_ERRORS:
@@ -79,13 +84,16 @@ def split_by_history(
             if not trusted_commit(commit):
                 continue
             parents = git_output(clone, "rev-list", "--parents", "-n", "1", commit)
-            parent = parents.split()[1:2]
-            before = _records_at(clone, parent[0], path) if parent else []
+            parent = parents.split()[1:]
+            if len(parent) > 1:
+                continue  # A merge never introduces records (ADR-0004).
+            before = _records_at(clone, parent[0], path) if parent else _ABSENT
             after = _records_at(clone, commit, path)
-            if before is None or after is None:
-                # An unreadable version introduces nothing, and an unreadable
-                # parent is a break: the repairing commit inherits nothing
-                # (ADR-0004), so content laundered while broken never counts.
+            if before == _ABSENT and not trusted:
+                before = []  # First creation compares against nothing.
+            if not isinstance(before, list) or not isinstance(after, list):
+                # An unreadable or deleted parent after signed records is a
+                # break: the repairing commit inherits nothing (ADR-0004).
                 continue
             trusted.extend(_subtract(after, before))
     return SignedApprovals(

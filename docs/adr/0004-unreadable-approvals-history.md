@@ -59,3 +59,25 @@ checks and `problem: "approvals.yaml unreadable: <reason>"`, and exits 1. It rem
 keeps the reading strict and the change small, and fits A2's rule that broken
 content never counts. Option 1 is worth it only if agents commonly write
 invalid records.
+
+## Extension: deleted file and merges (owner decision on PR #24)
+
+The security verification found two more laundering routes; the owner chose
+to close both here.
+
+1. **Deleted file.** If `approvals.yaml` is missing in the first parent and an
+   earlier trusted commit already introduced records for that video, the
+   chain breaks as with an unreadable file: the restoring commit introduces
+   nothing. A first creation (no earlier trusted records) still compares
+   against nothing. Covers delete-then-restore and moving a folder into place.
+2. **Merges: strict variant chosen.** A merge commit never introduces records,
+   signed or not; records count only from trusted non-merge commits.
+   `--full-history` still reaches signed commits on merged branches, so they
+   keep counting.
+   - Rejected: "a signed merge introduces records only if a pinned signed
+     commit on that branch introduced them". It needs per-branch provenance,
+     duplicates what `--full-history` already does, and is more code to audit.
+   - Cost: a record written while resolving a merge conflict does not count;
+     the owner signs it again in a plain commit. life-os `record_decision`
+     writes one signed non-merge commit pushed as a fast-forward
+     (`lifeos/channels/writer.py`), so it is unaffected.

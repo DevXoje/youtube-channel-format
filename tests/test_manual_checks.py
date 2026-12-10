@@ -679,3 +679,49 @@ def test_invalid_record_break_never_launders(
     git(world.clone, "commit", "-qm", "flip + invalid record")
     world.sign(world.approver, **ALL_PASS)
     assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_unsigned_verdict_laundered_through_a_deleted_file_never_counts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    world.commit_unsigned(**ALL_PASS)
+    (world.folder / "approvals.yaml").unlink()
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent deletes the file")
+    world.sign(world.approver, **ALL_PASS)  # the owner restores without reviewing
+    assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_first_creation_still_counts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **ALL_PASS)
+    assert world.check(capsys, world.pin) == ALL_PASS
+
+
+def test_signed_merge_never_introduces_records(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    git(world.clone, "checkout", "-qb", "side")
+    world.commit_unsigned(**ALL_PASS)
+    git(world.clone, "checkout", "-q", "main")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-commit", "side")
+    signed_commit(
+        world.clone, world.approver, "merge", when="2026-12-03T10:00:00+00:00"
+    )
+    assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_records_signed_on_a_merged_branch_still_count(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(world.clone, "checkout", "-qb", "side")
+    world.sign(world.approver, **ALL_PASS)
+    git(world.clone, "checkout", "-q", "main")
+    (world.clone / "other.txt").write_text("x\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "unrelated")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-edit", "side")
+    assert world.check(capsys, world.pin) == ALL_PASS
