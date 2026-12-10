@@ -165,6 +165,7 @@ def _check(
             video,
             target,
             verdicts=verdicts,
+            others=repo.videos,
         )
         results.append(
             {

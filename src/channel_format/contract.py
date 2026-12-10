@@ -49,8 +49,11 @@ __all__ = [
     "thresholds",
 ]
 
-CONTRACT_VERSION: Final = 2
-"""2: a phase with media checks is gated when the channel runs them `manual`."""
+CONTRACT_VERSION: Final = 3
+"""2: a phase with media checks is gated when the channel runs them `manual`.
+3: deliverable formats per phase; `animation.synced_to_narration` is a media
+check; new thresholds `script.structure`, `script.words_per_minute`,
+`narration.silence_threshold_db` and `post_production.lufs_tolerance`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +132,7 @@ _DURATION = ("min_duration_s", "max_duration_s")
 _PHASES: Final[tuple[PhaseSpec, ...]] = (
     PhaseSpec(
         Phase.TOPIC_SELECTION,
-        "topic.md (topic, angle, audience)",
+        "topic.md: frontmatter topic, angle, audience",
         (
             _check("required_fields", "topic, angle and audience are present"),
             _check("not_duplicate", "not a duplicate of an existing channel topic"),
@@ -138,7 +141,7 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.RESEARCH,
-        "research.md plus sources",
+        "research.md: ## Sources [S<n>] and ## Claims citing them",
         (
             _check("min_sources", "at least N sources", "min_sources"),
             _check("claims_cited", "each claim cites a source"),
@@ -146,21 +149,26 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.SCRIPT,
-        "script.md",
+        "script.md: one ## heading per block",
         (
-            _check("duration_in_range", "estimated duration in range", *_DURATION),
-            _check("follows_structure", "follows the channel structure"),
+            _check(
+                "duration_in_range",
+                "estimated duration in range",
+                *_DURATION,
+                "words_per_minute",
+            ),
+            _check("follows_structure", "follows the channel structure", "structure"),
         ),
     ),
     PhaseSpec(
         Phase.SCRIPT_REVIEW,
-        "review.md with findings",
+        "review.md: ## Findings [blocking|major|minor]",
         (_check("no_blocking_findings", "no open blocking findings"),),
         gated=True,
     ),
     PhaseSpec(
         Phase.STORYBOARD,
-        "storyboard.md, one scene per script block",
+        "storyboard.md: ## <scene-id> (<script block>) plus assets line",
         (
             _check("script_coverage", "every script block has a scene"),
             _check("scene_assets", "each scene lists its assets"),
@@ -174,16 +182,21 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.NARRATION,
-        "audio per scene",
+        "narration/<scene-id>.(wav|mp3) per scene",
         (
             _check("scenes_covered", "every scene has audio"),
             _check("duration_in_range", "total duration in range", *_DURATION),
-            _check("no_long_silences", "no silence longer than N", "max_silence_s"),
+            _check(
+                "no_long_silences",
+                "no silence longer than N",
+                "max_silence_s",
+                "silence_threshold_db",
+            ),
         ),
     ),
     PhaseSpec(
         Phase.ANIMATION,
-        "render per scene",
+        "renders/<scene-id>.mp4 per scene",
         (
             _check(
                 "synced_to_narration",
@@ -194,7 +207,7 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.EXPORT,
-        "final video",
+        "export/final.mp4",
         (
             _check("resolution", "expected resolution", "resolution"),
             _check("codec", "expected codec", "codec"),
@@ -203,16 +216,21 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.POST_PRODUCTION,
-        "video with SFX and music",
+        "post/final.mp4 plus music.yaml",
         (
             _check("music_licensed", "every music track has a license"),
-            _check("audio_levels", "loudness at the target", "target_lufs"),
+            _check(
+                "audio_levels",
+                "loudness at the target",
+                "target_lufs",
+                "lufs_tolerance",
+            ),
         ),
         gated=True,
     ),
     PhaseSpec(
         Phase.MARKETING,
-        "title, description, tags and thumbnail",
+        "marketing.yaml (title, description, tags, thumbnail)",
         (
             _check(
                 "length_limits",
@@ -227,7 +245,7 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.PUBLICATION,
-        "YouTube video ID",
+        "publication.yaml (youtube_id, published_at)",
         (_check("video_id_recorded", "the YouTube video ID is recorded"),),
     ),
     PhaseSpec(Phase.POST_PUBLICATION, "metrics", (), coming_soon=True),

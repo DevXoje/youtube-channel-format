@@ -1,6 +1,15 @@
 # Post-production
 
-Add sound effects and music to the exported video: every music track has a license and the loudness meets the target. This phase waits for the owner's approval.
+Add sound effects and music to the exported video and write it to `post/final.mp4`, with loudness within `lufs_tolerance` of `target_lufs`. List every music track in `music.yaml`, each with a non-empty license:
+
+```yaml
+tracks:
+  - title: <title>
+    source: <where it comes from>
+    license: <license>
+```
+
+This phase waits for the owner's approval.
 
 ## Context
 

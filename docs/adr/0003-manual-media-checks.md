@@ -71,6 +71,10 @@ version 2: each check has `media`, each phase `gated_when_manual`, and
 `contract.gated(phase, channel)` answers for a given channel. In tool mode (or
 with no mode) the gates are those of version 1.
 
+Amendment (contract v3, #15): `animation.synced_to_narration` is a manual media
+check too, so `animation` (8) is gated in manual mode as well. Approvals of
+`animation` may carry its verdict.
+
 ### 3. Signature, binding and expiry
 
 Nothing new in the trust model; the verdict rides on the record:
@@ -110,7 +114,7 @@ manual check unanswered" is the client's job (life-os).
 
 ## Consequences
 
-- Spec v1, phase contract (now version 2) and phase-checks docs are updated
+- Spec v1, phase contract (version 2, then 3 with #15) and phase-checks docs are updated
   with the schema, the modes and the gates; the file `format` stays `1`
   (additive, optional keys).
 - `check` now depends on Git and signature verification for media phases.

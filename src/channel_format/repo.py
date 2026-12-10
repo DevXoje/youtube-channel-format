@@ -71,7 +71,7 @@ type _Name = Annotated[str, StringConstraints(pattern=_NAME_PATTERN)]
 type _Commit = Annotated[
     str, StringConstraints(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 ]
-type ThresholdValue = bool | int | float | str
+type ThresholdValue = bool | int | float | str | tuple[str, ...]
 type MediaMode = Literal["manual", "tool"]
 """How media checks run: `manual` (signed owner verdict) or `tool` (disabled)."""
 
@@ -176,6 +176,7 @@ class Channel(_Strict):
 
 MEDIA_CHECKS: Final[dict[Phase, tuple[str, ...]]] = {
     Phase.NARRATION: ("duration_in_range", "no_long_silences"),
+    Phase.ANIMATION: ("synced_to_narration",),
     Phase.EXPORT: ("resolution", "codec", "duration_in_range"),
     Phase.POST_PRODUCTION: ("audio_levels",),
 }

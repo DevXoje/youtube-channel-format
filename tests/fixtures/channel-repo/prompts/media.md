@@ -1,6 +1,6 @@
 # Media
 
-Put every asset the storyboard needs in the asset library, so each one resolves by its ID.
+Put every asset named by the storyboard scenes and listed in `video.yaml` in the asset library, so each one resolves by its ID.
 
 ## Context
 
