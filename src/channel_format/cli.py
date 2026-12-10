@@ -126,11 +126,12 @@ def _check(
     # A video whose approvals.yaml is unreadable is listed failing, never
     # dropped (ADR-0004).
     unreadable = {
-        issue.where.split("/")[1]: issue.reason
+        parts[1]: issue.reason
         for issue in repo.issues
-        if issue.where.startswith(f"{VIDEOS_DIR}/")
-        and issue.where.endswith(f"/{APPROVALS_FILE}")
-        and video_id in (None, issue.where.split("/")[1])
+        if len(parts := issue.where.split("/")) == 3
+        and parts[0] == VIDEOS_DIR
+        and parts[2] == APPROVALS_FILE
+        and video_id in (None, parts[1])
     }
     if video_id is not None and not videos and not unreadable:
         print(f"unknown video: {video_id}", file=sys.stderr)

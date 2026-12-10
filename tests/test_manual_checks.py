@@ -641,3 +641,41 @@ def test_unsigned_verdict_laundered_through_a_broken_file_never_counts(
     git(world.clone, "commit", "-qm", "agent flips a verdict and breaks the file")
     world.sign(world.approver, **ALL_PASS)  # the owner repairs without reviewing
     assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_stray_approvals_file_in_videos_is_not_a_video(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **ALL_PASS)
+    (world.clone / "videos" / "approvals.yaml").write_text("x\n")
+    main(["check", str(world.clone), "--pin", world.pin], environ={})
+    videos = [r["video"] for r in json.loads(capsys.readouterr().out)["results"]]
+    assert "approvals.yaml" not in videos
+    argv = ["check", str(world.clone), "--video", "approvals.yaml"]
+    assert main(argv, environ={}) == 1
+    assert capsys.readouterr().err == "unknown video: approvals.yaml\n"
+
+
+def test_two_breaks_never_launder(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    for n in (1, 2):
+        world.write(world.approvals_text(**ALL_PASS) + "  - [broken\n")
+        git(world.clone, "commit", "-qm", f"break {n}")
+        world.sign(world.approver, **ALL_PASS)
+    assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_invalid_record_break_never_launders(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    bad = (
+        "  - phase: nope\n    decision: approved\n    approver: x\n"
+        f'    commit: {world.export_commit}\n    at: "2026-12-02T10:00:00Z"\n'
+    )
+    world.write(world.approvals_text(**ALL_PASS) + bad)
+    git(world.clone, "commit", "-qm", "flip + invalid record")
+    world.sign(world.approver, **ALL_PASS)
+    assert world.check(capsys, world.pin)["codec"] == "fail"
