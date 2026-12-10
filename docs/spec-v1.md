@@ -179,6 +179,22 @@ the table is a `ValueError`. `prompt_path(phase)` gives the path of a phase's pr
 threshold the phase contract reads, an empty `videos/`, the base prompts and a README
 for channel owners. Copy it to start a channel.
 
+## Conformance
+
+`channel-format validate <repo>` checks a whole channel repo against this spec:
+`channel.yaml`, every `video.yaml` and `approvals.yaml` (schemas, `format: 1`, ids,
+prefix, deliverable paths) and a prompt for every phase plus `prompts/rework.md`. It
+prints JSON `{"valid": …, "problems": [{"where": …, "reason": …}]}` with every problem
+and its repo-relative path, and exits 1 when there is any. It does not check the
+contents of deliverables or run phase checks (`channel-format check`).
+`channel_format.validate.validate_repo(root)` is the same check as a function.
+
+Channel repos run it in CI on every push and pull request, for example:
+
+```yaml
+- run: uvx --from git+https://github.com/DevXoje/youtube-channel-format@<commit> channel-format validate .
+```
+
 ## YAML subset
 
 The files use a strict block subset of YAML, parsed by `channel_format.parse_yaml`
