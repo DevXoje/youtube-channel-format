@@ -9,7 +9,8 @@ youtube-channel-format. Stack and tooling decisions: [docs/adr/](docs/adr/).
 
 ## Verify
 
-- `sh scripts/setup.sh` once per clone (enables `.githooks`).
+- `sh scripts/setup.sh` once per clone (enables `.githooks`). Orca runs it
+  automatically on new worktrees via the `setup` hook in `orca.yaml`.
 - `sh scripts/verify.sh` is the gate: `uv sync --locked`, ruff format and
   lint, pyright strict, pytest, gitleaks. CI (`.github/workflows/ci.yml`)
   runs exactly this script; never add a CI check that has no local command.

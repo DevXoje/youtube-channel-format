@@ -1,0 +1,4 @@
+# Orca repo hooks. Orca reads this file from the new worktree's base ref and
+# runs `setup` when it creates a worktree (repo setupRunPolicy: run-by-default).
+scripts:
+  setup: sh scripts/setup.sh
