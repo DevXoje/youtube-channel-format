@@ -90,4 +90,5 @@ to close both here.
 - The deletion break is armed by any earlier trusted commit whose file had
   records, even if those records did not count (for example, signed right
   after a broken file). Content laundered through such a deletion stays
-  uncounted.
+  uncounted. A trusted merge whose tree has records also arms it, though it
+  still introduces nothing.

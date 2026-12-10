@@ -792,3 +792,58 @@ def test_signed_records_that_did_not_count_still_arm_the_deletion_break(
     # The signed fail never counted (it followed a broken file); neither does
     # the laundered pass.
     assert world.check(capsys, world.pin)["codec"] == "pending"
+
+
+def test_signed_merge_records_still_arm_the_deletion_break(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(world.clone, "checkout", "-qb", "side")
+    world.commit_unsigned(**{**ALL_PASS, "codec": "fail"})
+    git(world.clone, "checkout", "-q", "main")
+    (world.clone / "o.txt").write_text("x\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "o")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-commit", "side")
+    signed_commit(world.clone, world.approver, "m", when="2026-12-03T10:00:00+00:00")
+    world.commit_unsigned(**ALL_PASS)
+    _delete_unsigned(world)
+    world.sign(world.approver, **ALL_PASS)
+    assert world.check(capsys, world.pin)["codec"] == "pending"
+
+
+def test_restore_on_a_branch_dated_before_its_signed_ancestor(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.write(world.approvals_text(**{**ALL_PASS, "codec": "fail"}))
+    signed_commit(world.clone, world.approver, "s", when="2035-01-01T00:00:00+00:00")
+    git(world.clone, "checkout", "-qb", "z")
+    world.write(world.approvals_text(**ALL_PASS))
+    git(world.clone, "commit", "-qm", "u", when="1990-01-01T00:00:00+00:00")
+    (world.folder / "approvals.yaml").unlink()
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "d", when="1990-01-02T00:00:00+00:00")
+    world.write(world.approvals_text(**ALL_PASS))
+    signed_commit(world.clone, world.approver, "r", when="1971-05-01T00:00:00+00:00")
+    git(world.clone, "checkout", "-q", "main")
+    (world.clone / "m.txt").write_text("x\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "m", when="2050-01-01T00:00:00+00:00")
+    git(world.clone, "checkout", "-q", "z")
+    git(
+        world.clone,
+        *("merge", "-q", "--no-ff", "--no-edit", "main"),
+        when="1971-03-01T00:00:00+00:00",
+    )
+    assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_signed_empty_list_after_signed_records_keeps_the_break(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    world.write("format: 1\nrecords: []\n")
+    signed_commit(world.clone, world.approver, "e", when="2026-12-02T11:00:00+00:00")
+    world.commit_unsigned(**ALL_PASS)
+    _delete_unsigned(world)
+    world.sign(world.approver, **ALL_PASS)
+    assert world.check(capsys, world.pin)["codec"] == "fail"

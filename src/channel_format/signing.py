@@ -86,10 +86,15 @@ def split_by_history(
                 continue
             parents = git_output(clone, "rev-list", "--parents", "-n", "1", commit)
             parent = parents.split()[1:]
-            if len(parent) > 1:
-                continue  # A merge never introduces records (ADR-0004).
-            before = _records_at(clone, parent[0], path) if parent else _ABSENT
             after = _records_at(clone, commit, path)
+            if len(parent) > 1:
+                # A merge never introduces records, but signed records in its
+                # tree still arm the deletion break (ADR-0004).
+                signed_before = signed_before or (
+                    isinstance(after, list) and bool(after)
+                )
+                continue
+            before = _records_at(clone, parent[0], path) if parent else _ABSENT
             if before == _ABSENT and not signed_before:
                 before = []  # First creation compares against nothing.
             if isinstance(after, list) and after:
