@@ -725,3 +725,29 @@ def test_records_signed_on_a_merged_branch_still_count(
     git(world.clone, "commit", "-qm", "unrelated")
     git(world.clone, "merge", "-q", "--no-ff", "--no-edit", "side")
     assert world.check(capsys, world.pin) == ALL_PASS
+
+
+def test_stray_approvals_folder_in_videos_is_not_a_video(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.sign(world.approver, **ALL_PASS)
+    stray = world.clone / "videos" / "approvals.yaml"
+    stray.mkdir()
+    (stray / "approvals.yaml").write_text("[broken\n")
+    main(["check", str(world.clone), "--pin", world.pin], environ={})
+    videos = [r["video"] for r in json.loads(capsys.readouterr().out)["results"]]
+    assert "approvals.yaml" not in videos
+    argv = ["check", str(world.clone), "--video", "approvals.yaml"]
+    assert main(argv, environ={}) == 1
+    assert capsys.readouterr().err == "unknown video: approvals.yaml\n"
+
+
+def test_stray_approvals_file_does_not_hide_real_unreadable_video(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (world.clone / "videos" / "approvals.yaml").write_text("x\n")
+    world.write("format: 2\n")
+    assert main(["check", str(world.clone), "--pin", world.pin], environ={}) == 1
+    results = json.loads(capsys.readouterr().out)["results"]
+    bad = [(r["video"], r.get("problem")) for r in results if "problem" in r]
+    assert bad == [(VIDEO, "approvals.yaml unreadable: unsupported format version: 2")]
