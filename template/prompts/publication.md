@@ -3,7 +3,7 @@
 Publish the approved video on YouTube and write `publication.yaml` with its video ID (11 characters of letters, digits, `_` and `-`) and the publication time in ISO 8601:
 
 ```yaml
-youtube_id: <video-id>
+youtube_id: "<video-id>"
 published_at: "<YYYY-MM-DDTHH:MM:SSZ>"
 ```
 

@@ -400,6 +400,28 @@ def test_scenes_covered_fails_without_storyboard(folder: Path) -> None:
     assert r == CheckResult("scenes_covered", False, "missing storyboard.md")
 
 
+def test_scenes_covered_refuses_scene_ids_leaving_the_folder(folder: Path) -> None:
+    write(folder, {"storyboard.md": "## ../../x (hook)\nassets: a\n"})
+    r = check(folder, Phase.NARRATION, "scenes_covered")
+    assert r == CheckResult(
+        "scenes_covered", False, "narration/../../x.wav is outside the video folder"
+    )
+
+
+def test_script_coverage_fails_when_scenes_interleave(folder: Path) -> None:
+    board = (
+        "## s1 (hook)\nassets: a\n## s2 (body)\nassets: a\n## s3 (hook)\nassets: a\n"
+    )
+    write(
+        folder,
+        {"script.md": BLOCKS, "storyboard.md": board + "## s4 (outro)\nassets: a\n"},
+    )
+    r = check(folder, Phase.STORYBOARD, "script_coverage")
+    assert r == CheckResult(
+        "script_coverage", False, "scenes do not follow the script order"
+    )
+
+
 # post_production
 
 MUSIC = (
@@ -530,6 +552,16 @@ def test_valid_thumbnail_missing_threshold(folder: Path) -> None:
         "valid_thumbnail",
         False,
         "missing threshold in channel.yaml: marketing.thumbnail",
+    )
+
+
+def test_valid_thumbnail_refuses_symlink_outside(folder: Path, tmp_path: Path) -> None:
+    (tmp_path / "out.png").write_bytes(png(1920, 1080))
+    write(folder, {"marketing.yaml": MARKETING})
+    (folder / "thumbnail.png").symlink_to(tmp_path / "out.png")
+    r = check(folder, Phase.MARKETING, "valid_thumbnail")
+    assert r == CheckResult(
+        "valid_thumbnail", False, "thumbnail.png is outside the video folder"
     )
 
 

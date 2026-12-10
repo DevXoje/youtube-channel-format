@@ -286,7 +286,7 @@ class _Run:
                 s.id
                 for s in self.storyboard()
                 if not any(
-                    (self.folder / f"narration/{s.id}.{ext}").is_file()
+                    formats.exists(self.folder, f"narration/{s.id}.{ext}")
                     for ext in ("wav", "mp3")
                 )
             ]

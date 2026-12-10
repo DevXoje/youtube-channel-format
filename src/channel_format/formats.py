@@ -16,6 +16,7 @@ from channel_format.yaml_subset import YamlValue, parse_yaml
 
 __all__ = [
     "FormatError",
+    "exists",
     "Scene",
     "claims",
     "findings",
@@ -49,6 +50,11 @@ def _inside(folder: Path, name: str) -> Path:
     if not path.is_relative_to(folder.resolve()):
         raise FormatError(f"{name} is outside the video folder")
     return path
+
+
+def exists(folder: Path, name: str) -> bool:
+    """Whether `name` is a file inside `folder`; paths leaving it raise."""
+    return _inside(folder, name).is_file()
 
 
 def read_bytes(folder: Path, name: str) -> bytes:
