@@ -76,9 +76,10 @@ def split_by_history(
     current = list(current)
     path = f"{VIDEOS_DIR}/{video_id}/{APPROVALS_FILE}"
     trusted: list[Approval] = []
+    signed_before = False
     if (clone / ".git").exists():
         commits = git_output(
-            clone, "rev-list", "--full-history", "HEAD", "--", path
+            clone, "rev-list", "--full-history", "--topo-order", "HEAD", "--", path
         ).split()
         for commit in reversed(commits):
             if not trusted_commit(commit):
@@ -89,8 +90,12 @@ def split_by_history(
                 continue  # A merge never introduces records (ADR-0004).
             before = _records_at(clone, parent[0], path) if parent else _ABSENT
             after = _records_at(clone, commit, path)
-            if before == _ABSENT and not trusted:
+            if before == _ABSENT and not signed_before:
                 before = []  # First creation compares against nothing.
+            if isinstance(after, list) and after:
+                # Signed records existed, counted or not: a later deletion
+                # breaks the chain (ADR-0004).
+                signed_before = True
             if not isinstance(before, list) or not isinstance(after, list):
                 # An unreadable or deleted parent after signed records is a
                 # break: the repairing commit inherits nothing (ADR-0004).

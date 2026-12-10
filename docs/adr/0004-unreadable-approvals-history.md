@@ -81,3 +81,13 @@ to close both here.
      the owner signs it again in a plain commit. life-os `record_decision`
      writes one signed non-merge commit pushed as a fast-forward
      (`lifeos/channels/writer.py`), so it is unaffected.
+
+### Follow-up from the final security verification
+
+- History is walked in `--topo-order`, so a signed commit is always processed
+  after its ancestors; commit dates (which an agent controls) cannot reorder a
+  restore before the signed records it restores.
+- The deletion break is armed by any earlier trusted commit whose file had
+  records, even if those records did not count (for example, signed right
+  after a broken file). Content laundered through such a deletion stays
+  uncounted.

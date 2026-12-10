@@ -751,3 +751,44 @@ def test_stray_approvals_file_does_not_hide_real_unreadable_video(
     results = json.loads(capsys.readouterr().out)["results"]
     bad = [(r["video"], r.get("problem")) for r in results if "problem" in r]
     assert bad == [(VIDEO, "approvals.yaml unreadable: unsupported format version: 2")]
+
+
+def _delete_unsigned(world: World) -> None:
+    (world.folder / "approvals.yaml").unlink()
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent deletes the file")
+
+
+def test_commit_dates_cannot_reorder_a_restore_before_its_signed_ancestor(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.write(world.approvals_text(**{**ALL_PASS, "codec": "fail"}))
+    signed_commit(world.clone, world.approver, "s", when="2026-12-05T10:00:00+00:00")
+    git(world.clone, "branch", "side")
+    world.commit_unsigned(**ALL_PASS)
+    _delete_unsigned(world)
+    world.sign(world.approver, **ALL_PASS)  # the owner restores without reviewing
+    (world.clone / "u2.txt").write_text("x\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "u2")
+    git(world.clone, "checkout", "-q", "side")
+    (world.clone / "side.txt").write_text("x\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "late", when="2027-01-01T00:00:00+00:00")
+    git(world.clone, "checkout", "-q", "main")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-edit", "side")
+    assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_signed_records_that_did_not_count_still_arm_the_deletion_break(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.write("format: 1\nrecords:\n  - [broken\n")
+    git(world.clone, "commit", "-qm", "agent creates a broken file")
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    world.commit_unsigned(**ALL_PASS)
+    _delete_unsigned(world)
+    world.sign(world.approver, **ALL_PASS)  # the owner restores without reviewing
+    # The signed fail never counted (it followed a broken file); neither does
+    # the laundered pass.
+    assert world.check(capsys, world.pin)["codec"] == "pending"
