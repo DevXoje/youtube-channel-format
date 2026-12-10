@@ -1,6 +1,6 @@
 # Export
 
-Export the final video with the expected resolution, codec and duration.
+Export the final video to `export/final.mp4`, declared as the phase deliverable, with the expected resolution, codec and duration.
 
 ## Context
 

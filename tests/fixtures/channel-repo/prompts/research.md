@@ -1,6 +1,13 @@
 # Research
 
-Research the approved topic: write `research.md` and its sources, with at least the required number of sources and every claim citing one.
+Research the approved topic and write `research.md` with two sections. `## Sources` lists one source per line as `- [S<n>] <reference>` (a URL or a bibliographic citation), at least `min_sources` distinct ids. `## Claims` lists one claim per line as `- claim: <text> [S<n>]`, each citing at least one of those source ids:
+
+```markdown
+## Sources
+- [S1] <URL or citation>
+## Claims
+- claim: <text> [S1]
+```
 
 ## Context
 

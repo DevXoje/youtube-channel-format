@@ -1,6 +1,6 @@
 # Animation
 
-Render each scene, kept in sync with its narration within the allowed offset.
+Render each storyboard scene to `renders/<scene-id>.mp4`, kept in sync with its narration within `max_sync_offset_ms`. When media checks are manual, this phase waits for the owner's approval and verdict.
 
 ## Context
 

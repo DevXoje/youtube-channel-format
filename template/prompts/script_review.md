@@ -1,6 +1,6 @@
 # Script review
 
-Review the script: write `review.md` with your findings, each marked `[blocking]` or `[minor]`. This phase waits for the owner's approval.
+Review the script and write `review.md` with a `## Findings` section: one finding per line as `- [blocking] <text>`, `- [major] <text>` or `- [minor] <text>`. Only `[blocking]` findings stop the phase. This phase waits for the owner's approval.
 
 ## Context
 

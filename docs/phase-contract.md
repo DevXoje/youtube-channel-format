@@ -6,34 +6,47 @@ and how a video moves between them. The data model of the channel repo is in
 [spec-v1.md](spec-v1.md), which also holds the agent rules and prompts.
 
 The contract is machine-readable:
-[`docs/contracts/phase-contract.v2.json`](contracts/phase-contract.v2.json), generated
+[`docs/contracts/phase-contract.v3.json`](contracts/phase-contract.v3.json), generated
 from `channel_format.contract.CONTRACT` (a test keeps both equal). Its `version` changes
 whenever phases, checks, thresholds or gates change; read it instead of hard-coding the
 table below.
 
 Version 2 ([ADR-0003](adr/0003-manual-media-checks.md)) marks media checks
 (`media: true`) and adds `gated_when_manual`: a phase with media checks is gated when
-the channel sets `media_checks: manual`. Today that makes `narration` (7) and `export`
-(9) gated in manual mode; `post_production` is always gated. Use
-`channel_format.contract.gated(phase, channel)`. Version 1 stays in
-[`phase-contract.v1.json`](contracts/phase-contract.v1.json) for reference.
+the channel sets `media_checks: manual`. Use
+`channel_format.contract.gated(phase, channel)`.
+
+Version 3 (#15) defines the deliverable formats per phase
+([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v3)) and changes:
+
+- `animation.synced_to_narration` is a media check, so `animation` (8) is gated in
+  manual mode, like `narration` (7) and `export` (9); `post_production` is always
+  gated.
+- New thresholds, no defaults: `script.structure` (`follows_structure`),
+  `script.words_per_minute` (`duration_in_range`), `narration.silence_threshold_db`
+  (`no_long_silences`) and `post_production.lufs_tolerance` (`audio_levels`). They
+  replace the fixed -50 dB silence floor and ±1 LU tolerance; in manual mode they
+  guide the owner's verdict.
+
+Versions 1 and 2 stay in [`phase-contract.v1.json`](contracts/phase-contract.v1.json)
+and [`phase-contract.v2.json`](contracts/phase-contract.v2.json) for reference.
 
 ## Phases
 
 | # | Phase ID | Deliverable | Checks (thresholds from `channel.yaml`) | Gate |
 |---|---|---|---|---|
-| 1 | `topic_selection` | `topic.md` (topic, angle, audience) | `required_fields`, `not_duplicate` | Human |
-| 2 | `research` | `research.md` plus sources | `min_sources` (`min_sources`), `claims_cited` | — |
-| 3 | `script` | `script.md` | `duration_in_range` (`min_duration_s`, `max_duration_s`), `follows_structure` | — |
-| 4 | `script_review` | `review.md` with findings | `no_blocking_findings` | Human |
-| 5 | `storyboard` | `storyboard.md`, one scene per script block | `script_coverage`, `scene_assets` | Human |
+| 1 | `topic_selection` | `topic.md`: frontmatter topic, angle, audience | `required_fields`, `not_duplicate` | Human |
+| 2 | `research` | `research.md`: `## Sources`, `## Claims` | `min_sources` (`min_sources`), `claims_cited` | — |
+| 3 | `script` | `script.md`: `## <block>` headings | `duration_in_range` (`min_duration_s`, `max_duration_s`, `words_per_minute`), `follows_structure` (`structure`) | — |
+| 4 | `script_review` | `review.md`: `## Findings` | `no_blocking_findings` | Human |
+| 5 | `storyboard` | `storyboard.md`: `## <scene-id> (<block>)` plus `assets:` | `script_coverage`, `scene_assets` | Human |
 | 6 | `media` | assets in the library | `assets_resolve` | — |
-| 7 | `narration` | audio per scene | `scenes_covered`, `duration_in_range` (`min_duration_s`, `max_duration_s`), `no_long_silences` (`max_silence_s`) | Human when manual |
-| 8 | `animation` | render per scene | `synced_to_narration` (`max_sync_offset_ms`) | — |
-| 9 | `export` | final video | `resolution` (`resolution`), `codec` (`codec`), `duration_in_range` (`min_duration_s`, `max_duration_s`) | Human when manual |
-| 10 | `post_production` | video with SFX and music | `music_licensed`, `audio_levels` (`target_lufs`) | Human |
-| 11 | `marketing` | title, description, tags, thumbnail | `length_limits` (`max_title_chars`, `max_description_chars`, `max_tags`), `valid_thumbnail` (`thumbnail`) | Human |
-| 12 | `publication` | YouTube video ID | `video_id_recorded` | — |
+| 7 | `narration` | `narration/<scene-id>.(wav\|mp3)` | `scenes_covered`, `duration_in_range` (`min_duration_s`, `max_duration_s`), `no_long_silences` (`max_silence_s`, `silence_threshold_db`) | Human when manual |
+| 8 | `animation` | `renders/<scene-id>.mp4` | `synced_to_narration` (`max_sync_offset_ms`) | Human when manual |
+| 9 | `export` | `export/final.mp4` | `resolution` (`resolution`), `codec` (`codec`), `duration_in_range` (`min_duration_s`, `max_duration_s`) | Human when manual |
+| 10 | `post_production` | `post/final.mp4` plus `music.yaml` | `music_licensed`, `audio_levels` (`target_lufs`, `lufs_tolerance`) | Human |
+| 11 | `marketing` | `marketing.yaml` plus thumbnail PNG | `length_limits` (`max_title_chars`, `max_description_chars`, `max_tags`), `valid_thumbnail` (`thumbnail`) | Human |
+| 12 | `publication` | `publication.yaml` (`youtube_id`, `published_at`) | `video_id_recorded` | — |
 | 13 | `post_publication` | metrics (planned, `POST_PUBLICATION_METRICS`) | coming soon | — |
 
 ## Thresholds

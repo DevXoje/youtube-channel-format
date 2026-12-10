@@ -108,6 +108,97 @@ assets:                    # asset library IDs used by this video
 - Assets are referenced only by library ID, never by path.
 - Unknown keys are rejected.
 
+## Deliverable formats (phase contract v3)
+
+Each phase writes its deliverables in the video folder with these names and formats;
+the phase checks read them ([phase-checks.md](phase-checks.md)). A missing or
+malformed deliverable fails the checks that read it.
+
+| Phase | Deliverable |
+|---|---|
+| `topic_selection` | `topic.md` |
+| `research` | `research.md` |
+| `script` | `script.md` |
+| `script_review` | `review.md` |
+| `storyboard` | `storyboard.md` |
+| `media` | assets in the library, named by the storyboard scenes and `video.yaml` |
+| `narration` | `narration/<scene-id>.(wav\|mp3)`, one per storyboard scene |
+| `animation` | `renders/<scene-id>.mp4`, one per scene |
+| `export` | `export/final.mp4`, the final video declared as the phase deliverable |
+| `post_production` | `post/final.mp4` plus `music.yaml` |
+| `marketing` | `marketing.yaml` plus the thumbnail |
+| `publication` | `publication.yaml` |
+
+- `topic.md`: frontmatter with required fields `topic`, `angle`, `audience`; body
+  free notes. A duplicate is another video of the same channel with the same `topic`
+  and the same `angle` (compared case-insensitive, trimmed, whitespace collapsed).
+  The same topic with a different angle is allowed.
+
+  ```markdown
+  ---
+  topic: Prime numbers
+  angle: Why they keep the internet safe
+  audience: Curious teenagers
+  ---
+  Free notes.
+  ```
+
+- `research.md`: `## Sources` with lines `- [S<n>] <reference>`; `## Claims` with
+  lines `- claim: <text> [S<n>]...`. A source is any reference (URL or bibliographic
+  citation). `min_sources` counts distinct `[S#]` source lines; `claims_cited`
+  passes when every claim cites at least one existing source id.
+
+  ```markdown
+  ## Sources
+  - [S1] https://example.org/primes
+  - [S2] Hardy & Wright, An Introduction to the Theory of Numbers
+  ## Claims
+  - claim: There are infinitely many primes [S2]
+  ```
+
+- `script.md`: blocks are `## <block>` headings. `follows_structure` passes when
+  every block of the threshold `script.structure` (ordered list of block names)
+  appears and in that order; extra blocks are allowed. Estimated duration = words
+  (headings excluded) ÷ `script.words_per_minute` × 60, compared with
+  `min_duration_s`/`max_duration_s`.
+- `review.md`: `## Findings` with lines `- [blocking] …`, `- [major] …`,
+  `- [minor] …`. `no_blocking_findings` passes when there is no `[blocking]`
+  finding (major and minor do not block).
+- `storyboard.md`: each scene is `## <scene-id> (<script block>)` followed by a line
+  `assets: a, b`. `script_coverage` passes when every block of `script.md` has at
+  least one scene and the scenes follow the order of the script blocks.
+  `scene_assets` passes when every asset named by a scene exists in the channel
+  asset library. `media.assets_resolve` checks the union of the assets named by the
+  storyboard scenes and the assets listed in `video.yaml`.
+
+  ```markdown
+  ## s1 (hook)
+  assets: brand-logo-main, diagram-prime-sieve
+  ```
+
+- Narration: `scenes_covered` passes when every storyboard scene has a narration
+  file. Duration and silences remain manual media checks. Animation:
+  `synced_to_narration` is a manual media check, so `animation` is gated in manual
+  mode.
+- `music.yaml`: a `tracks:` list with `title`, `source`, `license` per track;
+  `music_licensed` passes when every track has a non-empty license.
+
+  ```yaml
+  tracks:
+    - title: Morning Bed
+      source: https://example.org/music/morning-bed
+      license: CC-BY 4.0
+  ```
+
+- `marketing.yaml`: `title`, `description`, `tags` (list), `thumbnail` (path,
+  default `thumbnail.png`). `length_limits` checks `max_title_chars`,
+  `max_description_chars` and `max_tags`. `valid_thumbnail` reads the PNG header
+  width and height (no ffmpeg): it passes when both are at least the `thumbnail`
+  threshold (for example `1280x720`) and the ratio is 16:9.
+- `publication.yaml`: `youtube_id` (11 characters of `[A-Za-z0-9_-]`) and
+  `published_at` (ISO 8601). `video_id_recorded` passes when `youtube_id` is present
+  and well formed.
+
 ## `videos/<video-id>/approvals.yaml`
 
 Written only by the client. A missing file means no decisions yet.

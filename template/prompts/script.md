@@ -1,6 +1,6 @@
 # Script
 
-Write `script.md` for the researched topic, following the channel structure, with an estimated duration inside the thresholds.
+Write `script.md` for the researched topic. Each block is a `## <block>` heading followed by its text. Include every block of `structure` in that order (extra blocks are allowed). The estimated duration, words (headings excluded) ÷ `words_per_minute` × 60, must stay between `min_duration_s` and `max_duration_s`.
 
 ## Context
 

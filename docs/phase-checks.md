@@ -40,44 +40,63 @@ check before anything runs: `missing threshold in channel.yaml: <phase>.<name>`.
 
 Thresholds are still required in every mode.
 
-## Implemented checks (tool mode)
+## Format checks
+
+These checks read the deliverable formats of contract v3
+([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v3)) from fixed names
+in the video folder and run no external tool. A missing deliverable fails with
+`missing <file>`, a malformed one with its reason (for example
+`topic.md has no frontmatter`, `scene s1 has no assets line`), a path leaving the
+video folder with `<path> is outside the video folder`.
+
+| Phase | Check | Reads | Fails with |
+|---|---|---|---|
+| `topic_selection` | `required_fields` | `topic.md` frontmatter | `missing fields in topic.md: <names>` |
+| `topic_selection` | `not_duplicate` | `topic.md` of this and every other video | `same topic and angle as <video>` |
+| `research` | `min_sources` | `research.md` | `<n> sources, need at least <min>` |
+| `research` | `claims_cited` | `research.md` | `claims without a source: <claims>` |
+| `script` | `follows_structure` | `script.md` | `missing blocks: <names>` or `blocks out of order, expected <structure>` |
+| `script` | `duration_in_range` | `script.md` words | `estimated duration <s>s outside <min>-<max>s` |
+| `script_review` | `no_blocking_findings` | `review.md` | `<n> blocking findings` |
+| `storyboard` | `script_coverage` | `storyboard.md`, `script.md` | `blocks without a scene`, `scenes for unknown blocks`, `scenes do not follow the script order` |
+| `storyboard` | `scene_assets` | `storyboard.md`, `AssetLibrary` | `unresolved assets: <ids>` |
+| `media` | `assets_resolve` | `storyboard.md` scenes plus `video.yaml` assets, `AssetLibrary` | `unresolved assets: <ids>` |
+| `narration` | `scenes_covered` | `storyboard.md`, `narration/<scene-id>.(wav\|mp3)` | `scenes without narration: <ids>` |
+| `post_production` | `music_licensed` | `music.yaml` | `tracks without a license: <titles>` |
+| `marketing` | `length_limits` | `marketing.yaml` | `title chars <n>, max <m>; ...` |
+| `marketing` | `valid_thumbnail` | `marketing.yaml` `thumbnail` (default `thumbnail.png`), PNG header | `thumbnail <w>x<h> smaller than <min>` or `is not 16:9` |
+| `publication` | `video_id_recorded` | `publication.yaml` | `no youtube_id in publication.yaml` or `malformed youtube_id in publication.yaml` |
+
+- `not_duplicate` compares with the videos passed as `run_checks(..., others=...)`,
+  read from sibling folders; the CLI passes every video of the repo. A video whose
+  `topic.md` cannot be read is skipped.
+- `AssetLibrary` is a protocol with `resolves(asset_id) -> bool`; life-os implements
+  it over its vault. The CLI has no library, so there `scene_assets` and
+  `assets_resolve` fail with `no asset library provided`.
+
+## Media checks in tool mode
 
 | Phase | Check | Reads | Tool |
 |---|---|---|---|
-| `media` | `assets_resolve` | `assets` of `video.yaml`, through an `AssetLibrary` | none |
 | `narration` | `duration_in_range` | sum of the phase deliverables (audio files) | `ffprobe` |
-| `narration` | `no_long_silences` | each phase deliverable; silence is below -50 dB | `ffmpeg` (`silencedetect`) |
+| `narration` | `no_long_silences` | each phase deliverable; silence is below `silence_threshold_db` | `ffmpeg` (`silencedetect`) |
+| `animation` | `synced_to_narration` | no tool implementation: fails with `no tool implementation for this check` | none |
 | `export` | `resolution`, `codec`, `duration_in_range` | the single phase deliverable (its video stream) | `ffprobe` |
-| `post_production` | `audio_levels` | the single phase deliverable; passes within ±1 LU of `target_lufs` | `ffmpeg` (`ebur128`) |
+| `post_production` | `audio_levels` | `post/final.mp4`; passes within `lufs_tolerance` LU of `target_lufs` | `ffmpeg` (`ebur128`) |
 
 - Deliverables are the files listed for the phase in `video.yaml`. A phase with
-  none fails with `no deliverables for <phase> in video.yaml`. `export` and
-  `post_production` need exactly one.
+  none fails with `no deliverables for <phase> in video.yaml`. `export` needs
+  exactly one.
 - A tool not on `PATH` fails the check with `tool not found: <tool>`. A tool that
   exits with an error fails it with `<tool> failed`.
-- `AssetLibrary` is a protocol with `resolves(asset_id) -> bool`; life-os implements
-  it over its vault. The CLI has no library, so there `assets_resolve` fails with
-  `no asset library provided`.
-- The -50 dB silence floor and the ±1 LU loudness tolerance are fixed by this
-  implementation (`SILENCE_NOISE_DB` and `LOUDNESS_TOLERANCE_LU`). They are not
-  thresholds.
-
-## Checks pending deliverable formats (#15)
-
-Format v1 does not define the deliverable formats these checks read, so they
-fail with `not defined by format v1` (after their thresholds are checked):
-`topic_selection.required_fields`, `topic_selection.not_duplicate`,
-`research.min_sources`, `research.claims_cited`, `script.duration_in_range`,
-`script.follows_structure`, `script_review.no_blocking_findings`,
-`storyboard.script_coverage`, `storyboard.scene_assets`,
-`narration.scenes_covered`, `animation.synced_to_narration`,
-`post_production.music_licensed`, `marketing.length_limits`,
-`marketing.valid_thumbnail`, `publication.video_id_recorded`.
+- In manual mode, `silence_threshold_db` and `lufs_tolerance` guide the owner's
+  verdict.
 
 ## Test fixtures (risk item 6)
 
-The media checks (`narration.*`, `export.*` and `post_production.audio_levels`)
+The tool-mode media checks (`narration.duration_in_range`,
+`narration.no_long_silences`, `export.*` and `post_production.audio_levels`)
 have no deterministic fixtures. The tests in `tests/test_checks.py` replace
 `ffprobe` and `ffmpeg` with canned output, so no test catches a change in the
-real tools' output format or a wrong command line. `assets_resolve` and the
-pending checks are fully deterministic.
+real tools' output format or a wrong command line. The format checks are fully
+deterministic (`tests/test_format_checks.py`).
