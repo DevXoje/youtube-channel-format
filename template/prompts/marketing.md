@@ -1,6 +1,15 @@
 # Marketing
 
-Write the title, description and tags within the length limits, and make the thumbnail at the expected size. This phase waits for the owner's approval.
+Write `marketing.yaml` with `title`, `description`, `tags` (a list) and `thumbnail` (path of a PNG, default `thumbnail.png`), within `max_title_chars`, `max_description_chars` and `max_tags`. The thumbnail is 16:9 and at least the `thumbnail` size:
+
+```yaml
+title: <title>
+description: <description>
+tags: [<tag>, <tag>]
+thumbnail: thumbnail.png
+```
+
+This phase waits for the owner's approval.
 
 ## Context
 

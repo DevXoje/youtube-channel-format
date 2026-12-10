@@ -8,7 +8,7 @@ import pytest
 
 from channel_format import Channel, Phase, Video, VideoState
 from channel_format.checks import (
-    NOT_DEFINED,
+    NO_TOOL_CHECK,
     ToolError,
     ToolMissingError,
     run_checks,
@@ -27,14 +27,20 @@ IMPLEMENTED = {
 }
 
 FULL_THRESHOLDS: dict[str, dict[str, object]] = {
-    "narration": {"min_duration_s": 10, "max_duration_s": 20, "max_silence_s": 2},
+    "narration": {
+        "min_duration_s": 10,
+        "max_duration_s": 20,
+        "max_silence_s": 2,
+        "silence_threshold_db": -50,
+    },
     "export": {
         "min_duration_s": 10,
         "max_duration_s": 20,
         "resolution": "1920x1080",
         "codec": "h264",
     },
-    "post_production": {"target_lufs": -14},
+    "post_production": {"target_lufs": -14, "lufs_tolerance": 1},
+    "animation": {"max_sync_offset_ms": 100},
 }
 
 
@@ -134,9 +140,10 @@ def result(
     thresholds: dict[str, dict[str, object]] | None = None,
     files: tuple[str, ...] = ("a.wav",),
     library: Library | None = None,
+    folder: Path = Path("/repo/videos/v"),
 ) -> CheckResult:
     results = run_checks(
-        Path("/repo/videos/v"),
+        folder,
         channel(thresholds),
         video(phase, files),
         phase,
@@ -156,18 +163,36 @@ def without(phase: str, name: str) -> dict[str, dict[str, object]]:
 # assets_resolve
 
 
-def test_assets_resolve_passes_when_every_asset_is_in_the_library() -> None:
-    r = result(Phase.MEDIA, "assets_resolve", library=Library("logo", "diagram"))
+@pytest.fixture
+def board(tmp_path: Path) -> Path:
+    (tmp_path / "storyboard.md").write_text(
+        "# Storyboard\n\n## s1 (Hook)\nassets: logo, chart\n"
+    )
+    return tmp_path
+
+
+def test_assets_resolve_passes_when_every_asset_is_in_the_library(
+    board: Path,
+) -> None:
+    library = Library("logo", "diagram", "chart")
+    r = result(Phase.MEDIA, "assets_resolve", library=library, folder=board)
     assert r == CheckResult("assets_resolve", True, "")
 
 
-def test_assets_resolve_fails_naming_unresolved_assets() -> None:
-    r = result(Phase.MEDIA, "assets_resolve", library=Library("logo"))
-    assert r == CheckResult("assets_resolve", False, "unresolved assets: diagram")
+def test_assets_resolve_checks_storyboard_and_video_assets(board: Path) -> None:
+    r = result(Phase.MEDIA, "assets_resolve", library=Library("logo"), folder=board)
+    assert r == CheckResult(
+        "assets_resolve", False, "unresolved assets: chart, diagram"
+    )
 
 
-def test_assets_resolve_fails_without_an_asset_library() -> None:
-    r = result(Phase.MEDIA, "assets_resolve")
+def test_assets_resolve_fails_without_a_storyboard(tmp_path: Path) -> None:
+    r = result(Phase.MEDIA, "assets_resolve", library=Library("logo"), folder=tmp_path)
+    assert r == CheckResult("assets_resolve", False, "missing storyboard.md")
+
+
+def test_assets_resolve_fails_without_an_asset_library(board: Path) -> None:
+    r = result(Phase.MEDIA, "assets_resolve", folder=board)
     assert r == CheckResult("assets_resolve", False, "no asset library provided")
 
 
@@ -233,6 +258,27 @@ def test_no_long_silences_missing_threshold() -> None:
     )
     assert r.reason == "missing threshold in channel.yaml: narration.max_silence_s"
     assert not r.passed
+
+
+def test_no_long_silences_uses_the_silence_threshold() -> None:
+    values = {p: dict(v) for p, v in FULL_THRESHOLDS.items()}
+    values["narration"]["silence_threshold_db"] = -60
+    tools = FakeTools()
+    result(Phase.NARRATION, "no_long_silences", tools, thresholds=values)
+    assert any("silencedetect=noise=-60dB:d=2" in a for a in tools.calls[-1])
+
+
+def test_no_long_silences_missing_silence_threshold() -> None:
+    r = result(
+        Phase.NARRATION,
+        "no_long_silences",
+        thresholds=without("narration", "silence_threshold_db"),
+    )
+    assert r == CheckResult(
+        "no_long_silences",
+        False,
+        "missing threshold in channel.yaml: narration.silence_threshold_db",
+    )
 
 
 def test_no_long_silences_missing_tool() -> None:
@@ -322,69 +368,111 @@ def test_tool_failure_is_a_failing_check() -> None:
 # post_production
 
 
-def test_audio_levels_pass_within_one_lu() -> None:
+@pytest.fixture
+def post(tmp_path: Path) -> Path:
+    (tmp_path / "post").mkdir()
+    (tmp_path / "post" / "final.mp4").write_bytes(b"")
+    return tmp_path
+
+
+def test_audio_levels_pass_within_one_lu(post: Path) -> None:
     r = result(
-        Phase.POST_PRODUCTION, "audio_levels", FakeTools(lufs=-14.8), files=("f",)
+        Phase.POST_PRODUCTION, "audio_levels", FakeTools(lufs=-14.8), folder=post
     )
     assert r == CheckResult("audio_levels", True, "")
 
 
-def test_audio_levels_fail() -> None:
+def test_audio_levels_fail(post: Path) -> None:
     r = result(
-        Phase.POST_PRODUCTION, "audio_levels", FakeTools(lufs=-18.0), files=("f",)
+        Phase.POST_PRODUCTION, "audio_levels", FakeTools(lufs=-18.0), folder=post
     )
     assert r == CheckResult(
         "audio_levels", False, "loudness -18.0 LUFS, target -14 ±1 LU"
     )
 
 
-def test_audio_levels_missing_threshold() -> None:
+def test_audio_levels_missing_threshold(post: Path) -> None:
     r = result(
         Phase.POST_PRODUCTION,
         "audio_levels",
         thresholds={},
-        files=("f",),
+        folder=post,
     )
     assert r == CheckResult(
         "audio_levels",
         False,
-        "missing threshold in channel.yaml: post_production.target_lufs",
+        "missing threshold in channel.yaml: post_production.target_lufs, "
+        "post_production.lufs_tolerance",
     )
 
 
-def test_audio_levels_missing_tool() -> None:
+def test_audio_levels_missing_tool(post: Path) -> None:
     r = result(
         Phase.POST_PRODUCTION,
         "audio_levels",
         FakeTools(missing=("ffmpeg",)),
-        files=("f",),
+        folder=post,
     )
     assert r == CheckResult("audio_levels", False, "tool not found: ffmpeg")
 
 
-# checks pending deliverable formats (#15)
-
-UNDEFINED = [
-    (item.phase, check.id)
-    for item in CONTRACT
-    for check in item.checks
-    if (item.phase, check.id) not in IMPLEMENTED and not check.thresholds
-]
-
-
-@pytest.mark.parametrize(("phase", "check"), UNDEFINED)
-def test_undefined_checks_fail_as_not_defined(phase: Phase, check: str) -> None:
-    r = result(phase, check, library=Library("logo", "diagram"))
-    assert r == CheckResult(check, False, NOT_DEFINED)
-
-
-def test_undefined_check_with_threshold_reports_missing_threshold_first() -> None:
-    assert result(Phase.RESEARCH, "min_sources", thresholds={}) == CheckResult(
-        "min_sources", False, "missing threshold in channel.yaml: research.min_sources"
+def test_audio_levels_reads_post_final_mp4(post: Path) -> None:
+    tools = FakeTools()
+    result(Phase.POST_PRODUCTION, "audio_levels", tools, folder=post)
+    assert tools.calls[0][tools.calls[0].index("-i") + 1] == str(
+        post / "post/final.mp4"
     )
-    assert result(
-        Phase.RESEARCH, "min_sources", thresholds={"research": {"min_sources": 3}}
-    ) == CheckResult("min_sources", False, NOT_DEFINED)
+
+
+def test_audio_levels_uses_the_lufs_tolerance(post: Path) -> None:
+    values = {p: dict(v) for p, v in FULL_THRESHOLDS.items()}
+    values["post_production"]["lufs_tolerance"] = 0.5
+    r = result(
+        Phase.POST_PRODUCTION,
+        "audio_levels",
+        FakeTools(lufs=-14.8),
+        thresholds=values,
+        folder=post,
+    )
+    assert r == CheckResult(
+        "audio_levels", False, "loudness -14.8 LUFS, target -14 ±0.5 LU"
+    )
+
+
+def test_audio_levels_missing_tolerance(post: Path) -> None:
+    r = result(
+        Phase.POST_PRODUCTION,
+        "audio_levels",
+        thresholds=without("post_production", "lufs_tolerance"),
+        folder=post,
+    )
+    assert r == CheckResult(
+        "audio_levels",
+        False,
+        "missing threshold in channel.yaml: post_production.lufs_tolerance",
+    )
+
+
+def test_audio_levels_fails_without_post_final_mp4(tmp_path: Path) -> None:
+    r = result(Phase.POST_PRODUCTION, "audio_levels", folder=tmp_path)
+    assert r == CheckResult("audio_levels", False, "missing post/final.mp4")
+
+
+# animation (manual only)
+
+
+def test_synced_to_narration_has_no_tool_implementation() -> None:
+    r = result(Phase.ANIMATION, "synced_to_narration")
+    assert r == CheckResult("synced_to_narration", False, NO_TOOL_CHECK)
+
+
+def test_synced_to_narration_missing_threshold() -> None:
+    r = result(Phase.ANIMATION, "synced_to_narration", thresholds={})
+    assert r == CheckResult(
+        "synced_to_narration",
+        False,
+        "missing threshold in channel.yaml: animation.max_sync_offset_ms",
+    )
 
 
 def test_every_contract_check_reports_a_result() -> None:
@@ -411,24 +499,24 @@ def test_tools_run_on_files_inside_the_video_folder() -> None:
 FIXTURE = Path(__file__).parent / "fixtures" / "channel-repo"
 
 
-def test_cli_check_prints_json_and_fails_on_failures(
+def test_cli_check_prints_json(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     code = main(["check", str(FIXTURE), "--video", "why-primes-matter"])
     out = json.loads(capsys.readouterr().out)
-    assert code == 1
+    assert code == 0
     assert out == {
         "results": [
             {
                 "video": "why-primes-matter",
                 "phase": "script_review",
-                "passed": False,
+                "passed": True,
                 "checks": [
                     {
                         "check": "no_blocking_findings",
-                        "passed": False,
+                        "passed": True,
                         "pending": False,
-                        "reason": NOT_DEFINED,
+                        "reason": "",
                     }
                 ],
             }
