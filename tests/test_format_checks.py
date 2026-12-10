@@ -216,6 +216,15 @@ def test_claims_cited_fails_on_missing_or_unknown_source(folder: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "text", ["## Sources\n- [S1] a\n", "## Sources\n- [S1] a\n## Claims\n\n"]
+)
+def test_claims_cited_fails_without_claims(folder: Path, text: str) -> None:
+    write(folder, {"research.md": text})
+    r = check(folder, Phase.RESEARCH, "claims_cited")
+    assert r == CheckResult("claims_cited", False, "no claims in research.md")
+
+
 def test_claims_cited_fails_without_research_md(folder: Path) -> None:
     r = check(folder, Phase.RESEARCH, "claims_cited")
     assert r == CheckResult("claims_cited", False, "missing research.md")
@@ -444,10 +453,11 @@ def test_music_licensed_fails_on_empty_or_missing_license(folder: Path) -> None:
     )
 
 
-def test_music_licensed_fails_without_tracks(folder: Path) -> None:
-    write(folder, {"music.yaml": "title: x\n"})
+@pytest.mark.parametrize("text", ["title: x\n", "tracks: []\n"])
+def test_music_licensed_fails_without_tracks(folder: Path, text: str) -> None:
+    write(folder, {"music.yaml": text})
     r = check(folder, Phase.POST_PRODUCTION, "music_licensed")
-    assert r == CheckResult("music_licensed", False, "no tracks list in music.yaml")
+    assert r == CheckResult("music_licensed", False, "no tracks in music.yaml")
 
 
 def test_music_licensed_fails_without_music_yaml(folder: Path) -> None:

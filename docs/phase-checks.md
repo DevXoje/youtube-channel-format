@@ -54,7 +54,7 @@ video folder with `<path> is outside the video folder`.
 | `topic_selection` | `required_fields` | `topic.md` frontmatter | `missing fields in topic.md: <names>` |
 | `topic_selection` | `not_duplicate` | `topic.md` of this and every other video | `same topic and angle as <video>` |
 | `research` | `min_sources` | `research.md` | `<n> sources, need at least <min>` |
-| `research` | `claims_cited` | `research.md` | `claims without a source: <claims>` |
+| `research` | `claims_cited` | `research.md` | `no claims in research.md` or `claims without a source: <claims>` |
 | `script` | `follows_structure` | `script.md` | `missing blocks: <names>` or `blocks out of order, expected <structure>` |
 | `script` | `duration_in_range` | `script.md` words | `estimated duration <s>s outside <min>-<max>s` |
 | `script_review` | `no_blocking_findings` | `review.md` | `<n> blocking findings` |
@@ -62,7 +62,7 @@ video folder with `<path> is outside the video folder`.
 | `storyboard` | `scene_assets` | `storyboard.md`, `AssetLibrary` | `unresolved assets: <ids>` |
 | `media` | `assets_resolve` | `storyboard.md` scenes plus `video.yaml` assets, `AssetLibrary` | `unresolved assets: <ids>` |
 | `narration` | `scenes_covered` | `storyboard.md`, `narration/<scene-id>.(wav\|mp3)` | `scenes without narration: <ids>` |
-| `post_production` | `music_licensed` | `music.yaml` | `tracks without a license: <titles>` |
+| `post_production` | `music_licensed` | `music.yaml` | `no tracks in music.yaml` or `tracks without a license: <titles>` |
 | `marketing` | `length_limits` | `marketing.yaml` | `title chars <n>, max <m>; ...` |
 | `marketing` | `valid_thumbnail` | `marketing.yaml` `thumbnail` (default `thumbnail.png`), PNG header | `thumbnail <w>x<h> smaller than <min>` or `is not 16:9` |
 | `publication` | `video_id_recorded` | `publication.yaml` | `no youtube_id in publication.yaml` or `malformed youtube_id in publication.yaml` |

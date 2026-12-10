@@ -239,7 +239,10 @@ class _Run:
         if key == (Phase.RESEARCH, "claims_cited"):
             text = formats.read_text(self.folder, RESEARCH)
             known = formats.sources(text)
-            uncited = [c for c, ids in formats.claims(text) if not ids & known]
+            found = formats.claims(text)
+            if not found:
+                return f"no claims in {RESEARCH}"
+            uncited = [c for c, ids in found if not ids & known]
             return f"claims without a source: {'; '.join(uncited)}" if uncited else ""
         if key == (Phase.SCRIPT, "follows_structure"):
             structure = _names(values["structure"])
@@ -332,8 +335,8 @@ class _Run:
             return "" if actual == expected else f"codec {actual}, expected {expected}"
         if key == (Phase.POST_PRODUCTION, "music_licensed"):
             tracks = formats.read_yaml(self.folder, MUSIC).get("tracks")
-            if not isinstance(tracks, list):
-                return f"no tracks list in {MUSIC}"
+            if not isinstance(tracks, list) or not tracks:
+                return f"no tracks in {MUSIC}"
             unlicensed = [
                 str(t.get("title") or f"#{n}") if isinstance(t, dict) else f"#{n}"
                 for n, t in enumerate(tracks, start=1)

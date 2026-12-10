@@ -146,7 +146,8 @@ malformed deliverable fails the checks that read it.
 - `research.md`: `## Sources` with lines `- [S<n>] <reference>`; `## Claims` with
   lines `- claim: <text> [S<n>]...`. A source is any reference (URL or bibliographic
   citation). `min_sources` counts distinct `[S#]` source lines; `claims_cited`
-  passes when every claim cites at least one existing source id.
+  passes when every claim cites at least one existing source id, and fails when
+  there is no `## Claims` section or no claim in it.
 
   ```markdown
   ## Sources
@@ -158,7 +159,8 @@ malformed deliverable fails the checks that read it.
 
 - `script.md`: blocks are `## <block>` headings. `follows_structure` passes when
   every block of the threshold `script.structure` (ordered list of block names)
-  appears and in that order; extra blocks are allowed. Estimated duration = words
+  appears and in that order; extra blocks are allowed. A repeated block counts at
+  its first appearance. Estimated duration = words
   (headings excluded) ÷ `script.words_per_minute` × 60, compared with
   `min_duration_s`/`max_duration_s`.
 - `review.md`: `## Findings` with lines `- [blocking] …`, `- [major] …`,
@@ -166,7 +168,8 @@ malformed deliverable fails the checks that read it.
   finding (major and minor do not block).
 - `storyboard.md`: each scene is `## <scene-id> (<script block>)` followed by a line
   `assets: a, b`. `script_coverage` passes when every block of `script.md` has at
-  least one scene and the scenes follow the order of the script blocks.
+  least one scene and the scenes follow the order of the script blocks; a scene
+  naming a block that is not in `script.md` fails it.
   `scene_assets` passes when every asset named by a scene exists in the channel
   asset library. `media.assets_resolve` checks the union of the assets named by the
   storyboard scenes and the assets listed in `video.yaml`.
@@ -181,7 +184,8 @@ malformed deliverable fails the checks that read it.
   `synced_to_narration` is a manual media check, so `animation` is gated in manual
   mode.
 - `music.yaml`: a `tracks:` list with `title`, `source`, `license` per track;
-  `music_licensed` passes when every track has a non-empty license.
+  `music_licensed` passes when every track has a non-empty license, and fails when
+  `tracks` is empty or absent.
 
   ```yaml
   tracks:
