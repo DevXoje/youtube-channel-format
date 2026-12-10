@@ -22,7 +22,14 @@ from pathlib import Path
 from typing import Final
 
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
-from channel_format.repo import VIDEOS_DIR, Approval, Phase, Video, load_channel_repo
+from channel_format.repo import (
+    VIDEOS_DIR,
+    Approval,
+    Decision,
+    Phase,
+    Video,
+    load_channel_repo,
+)
 from channel_format.signing import active_approvals, split_by_history
 
 PRINCIPAL: Final = "channel-approver"
@@ -45,6 +52,8 @@ class AgentVerdict:
     """What an agent may rely on, and what it must ignore."""
 
     in_force: dict[Phase, Approval] = field(default_factory=lambda: {})
+    rejection: Approval | None = None
+    """The current signed rejection: the latest trusted record, if a rejection."""
     ignored: list[Approval] = field(default_factory=lambda: [])
     removed: list[Approval] = field(default_factory=lambda: [])
     trusted_keys: list[str] = field(default_factory=lambda: [])
@@ -246,7 +255,32 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed
+    verdict.rejection = current_rejection(split.records)
+    if verdict.rejection is not None and verdict.rejection.reason is None:
+        verdict.problems.append(
+            f"rejection of {verdict.rejection.phase.value} at "
+            f"{format_utc(verdict.rejection.at)} has no reason"
+        )
     return verdict
+
+
+def current_rejection(records: Iterable[Approval]) -> Approval | None:
+    """The latest trusted record when it is a rejection; any later decision ends it."""
+    # Same replay order as `active_approvals`: on a tied `at`, the later wins.
+    ordered = sorted(records, key=lambda r: r.at)
+    latest = ordered[-1] if ordered else None
+    if latest is None or latest.decision is not Decision.REJECTED:
+        return None
+    return latest
+
+
+def rework_reason(verdict: AgentVerdict) -> str | None:
+    """The `{{rework_reason}}` value: the signed reason of the current rejection.
+
+    `None` without a current signed rejection or when it carries no reason;
+    a reason is never guessed (#28).
+    """
+    return verdict.rejection.reason if verdict.rejection else None
 
 
 def split_pins(values: Sequence[str]) -> list[str]:
@@ -261,6 +295,8 @@ __all__ = [
     "AgentVerdict",
     "GitError",
     "describe",
+    "current_rejection",
     "fingerprint",
+    "rework_reason",
     "verify_approvals",
 ]

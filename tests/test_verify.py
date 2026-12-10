@@ -313,6 +313,7 @@ def test_cli_prints_json_and_reads_pins_from_env(
                 "at": "2026-12-02T10:00:00Z",
             }
         ],
+        "rejection": None,
         "ignored": [],
         "removed": [],
         "trusted_keys": [pin],

@@ -47,6 +47,26 @@ type _Prefix = Annotated[
 type _Id = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
 type AssetId = Annotated[str, StringConstraints(pattern=ID_PATTERN)]
 """A stable asset library ID; channel repos never reference asset paths."""
+REASON_MAX_LENGTH: Final = 500
+"""Longest owner reason of a rejection, in characters (#28)."""
+
+_CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _no_control(value: str) -> str:
+    """Keep newline and tab; refuse other control characters (ANSI escapes)."""
+    if _CONTROL.search(value):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
+type _Reason = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=REASON_MAX_LENGTH
+    ),
+    AfterValidator(_no_control),
+]
 type _Name = Annotated[str, StringConstraints(pattern=_NAME_PATTERN)]
 type _Commit = Annotated[
     str, StringConstraints(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
@@ -174,7 +194,9 @@ class Approval(_Strict):
     """One record of `approvals.yaml`, bound to the approved deliverable commit.
 
     `checks` holds the owner's verdicts on the phase's media checks; they count
-    only as part of a signed, in-force approval (ADR-0003).
+    only as part of a signed, in-force approval (ADR-0003). `reason` is the
+    owner's reason for a rejection, signed with it (#28). Rejections written
+    before it existed are read without one and reported, never given one.
     """
 
     phase: Phase
@@ -184,6 +206,7 @@ class Approval(_Strict):
     at: AwareDatetime
     return_to: Phase | None = None
     checks: dict[_Name, ManualCheck] = {}
+    reason: _Reason | None = None
 
     @model_validator(mode="after")
     def _return_to_only_on_rejection(self) -> Self:
@@ -191,6 +214,8 @@ class Approval(_Strict):
             raise ValueError("a rejection needs return_to")
         if self.decision is Decision.APPROVED and self.return_to is not None:
             raise ValueError("only a rejection has return_to")
+        if self.decision is Decision.APPROVED and self.reason is not None:
+            raise ValueError("only a rejection has reason")
         if self.checks and self.decision is not Decision.APPROVED:
             raise ValueError("only an approval has checks")
         allowed = MEDIA_CHECKS.get(self.phase, ())
@@ -213,6 +238,7 @@ class Approval(_Strict):
                 self.at,
                 self.return_to,
                 tuple(sorted(self.checks.items())),
+                self.reason,
             )
         )
 
@@ -319,6 +345,14 @@ def _load_video(folder: Path, where: str, repo: ChannelRepo) -> None:
         except READ_ERRORS as error:
             repo.issues.append(ReadIssue(f"{where}/{APPROVALS_FILE}", describe(error)))
             return
+        for index, record in enumerate(approvals):
+            if record.decision is Decision.REJECTED and record.reason is None:
+                repo.issues.append(
+                    ReadIssue(
+                        f"{where}/{APPROVALS_FILE}",
+                        f"records.{index}: a rejection needs reason",
+                    )
+                )
     repo.videos.append(
         Video(
             id=video.id,

@@ -216,9 +216,19 @@ records:
     approver: owner@example.test
     commit: 3f1c2a9d4b5e6f708192a3b4c5d6e7f809a1b2c3   # approved deliverable commit
     at: "2026-12-01T10:00:00Z"                          # with a time zone
+    reason: "The hook is weak.\nOpen with the sieve."    # required on rejection
 ```
 
 `format` is `1`, with the same rule as `video.yaml`. `commit` is a full lowercase SHA-1 (40) or SHA-256 (64) hash.
+
+`reason` is the owner's reason for a rejection: required on rejection, forbidden
+on approval, non-empty after trimming, at most 500 characters. Several lines are
+written as a double-quoted string with `\n` (the YAML subset has no block
+scalars); newline and tab are the only control characters allowed (no ANSI
+escapes). Like every field, it is part of the record and counts only if a signed
+commit introduced the record whole (ADR-0002/0004). Rejections written before
+`reason` existed are still read; `validate` and `check` report each one as
+`records.<n>: a rejection needs reason`, and no reason is ever guessed.
 
 An approval may carry the owner's verdicts on the phase's media checks when the
 channel runs them in `manual` mode ([ADR-0003](adr/0003-manual-media-checks.md)):
@@ -252,7 +262,10 @@ The file is a Git allowed-signers file with one line per approver public key,
 principal `channel-approver`, `namespaces="git"`. It is a convenience copy, never
 the trust root: `channel-format verify <repo> --video ID --pin SHA256:…` (or
 `CHANNEL_FORMAT_SIGNER_PINS`) uses only keys whose fingerprint is pinned, and with
-none no approval counts. Trust model, limits and migration from
+none no approval counts. Its JSON also has `rejection`: the current signed
+rejection (`phase`, `return_to`, `approver`, `at`, `reason`), that is, the latest
+counted record when it is a rejection, else `null`; a current rejection without
+`reason` is listed in `problems`. Trust model, limits and migration from
 `.lifeos/allowed_signers`: [ADR-0002](adr/0002-agent-signature-trust.md).
 
 ## Agent rules
@@ -293,8 +306,12 @@ allowed). The client fills them:
 | `{{deliverables}}` | the phase's deliverables from the phase contract |
 | `{{thresholds}}` | the phase's thresholds from `channel.yaml` |
 | `{{failing_checks}}` | checks that failed on the last run, with their reasons |
-| `{{rework_reason}}` | the owner's reason for the rejection (rework prompt) |
+| `{{rework_reason}}` | the signed `reason` of the current rejection (rework prompt); `channel_format.verify.rework_reason(verdict)`, `None` when there is none to give |
 | `{{agent_rules}}` | the agent rules above |
+
+Values are inserted as is: `{{…}}` text inside a value, such as a `reason`, stays
+literal and is not reported as a placeholder. Clients render a prompt once and never
+render its output again.
 
 `channel_format.prompts.render(template, values)` fills them and returns the text
 plus the `unknown` placeholders (not in the table) and the `missing` ones (in the
