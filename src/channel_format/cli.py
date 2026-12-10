@@ -1,6 +1,7 @@
 """`channel-format` command line.
 
-`verify` prints the approvals in force as JSON; `check` runs the phase checks.
+`verify` prints the approvals in force as JSON; `check` runs the phase checks;
+`validate` checks a whole repo against spec v1.
 """
 
 import argparse
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from channel_format.checks import run_checks
 from channel_format.repo import PHASES, VIDEOS_DIR, Phase, load_channel_repo
+from channel_format.validate import validate_repo
 from channel_format.verify import (
     ENV_PINS,
     SIGNERS_FILE,
@@ -58,7 +60,27 @@ def _parser() -> argparse.ArgumentParser:
         choices=[phase.value for phase in PHASES],
         help="phase to check (default: the video's current phase)",
     )
+    validate = commands.add_parser(
+        "validate",
+        description=(
+            "Check a whole channel repo clone against spec v1 (files, schemas, "
+            "format versions, a prompt for every phase, ids, prefix) and print "
+            "every problem with its path as JSON; exit 1 when any. Deliverable "
+            "contents are not checked. Channel repos run it in CI."
+        ),
+    )
+    validate.add_argument("repo", type=Path, help="channel repo clone")
     return parser
+
+
+def _validate(clone: Path) -> int:
+    problems = validate_repo(clone)
+    output = {
+        "valid": not problems,
+        "problems": [{"where": p.where, "reason": p.reason} for p in problems],
+    }
+    print(json.dumps(output, indent=2))
+    return 1 if problems else 0
 
 
 def _check(clone: Path, video_id: str | None, phase: str | None) -> int:
@@ -91,6 +113,8 @@ def main(
     argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
 ) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "validate":
+        return _validate(args.repo)
     if args.command == "check":
         return _check(args.repo, args.video, args.phase)
     env = os.environ if environ is None else environ
