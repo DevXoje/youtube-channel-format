@@ -83,17 +83,20 @@ def test_versioned_document_matches_the_contract() -> None:
         "id": "research",
         "deliverables": "research.md plus sources",
         "gated": False,
+        "gated_when_manual": False,
         "coming_soon": False,
         "checks": [
             {
                 "id": "min_sources",
                 "description": "at least N sources",
                 "thresholds": ["min_sources"],
+                "media": False,
             },
             {
                 "id": "claims_cited",
                 "description": "each claim cites a source",
                 "thresholds": [],
+                "media": False,
             },
         ],
     }

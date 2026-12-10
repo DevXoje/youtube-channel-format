@@ -52,6 +52,8 @@ type _Commit = Annotated[
     str, StringConstraints(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 ]
 type ThresholdValue = bool | int | float | str
+type MediaMode = Literal["manual", "tool"]
+"""How media checks run: `manual` (signed owner verdict) or `tool` (disabled)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,10 +151,30 @@ class Channel(_Strict):
     name: _Text
     brand: dict[_Name, AssetId] = {}
     thresholds: dict[Phase, dict[_Name, ThresholdValue]] = {}
+    media_checks: MediaMode | None = None
+
+
+MEDIA_CHECKS: Final[dict[Phase, tuple[str, ...]]] = {
+    Phase.NARRATION: ("duration_in_range", "no_long_silences"),
+    Phase.EXPORT: ("resolution", "codec", "duration_in_range"),
+    Phase.POST_PRODUCTION: ("audio_levels",),
+}
+"""Checks that read media files; their mode comes from `media_checks` (ADR-0003)."""
+
+
+class ManualCheck(_Strict):
+    """The owner's verdict on one media check, signed with the approval."""
+
+    verdict: Literal["pass", "fail"]
+    note: _Text | None = None
 
 
 class Approval(_Strict):
-    """One record of `approvals.yaml`, bound to the approved deliverable commit."""
+    """One record of `approvals.yaml`, bound to the approved deliverable commit.
+
+    `checks` holds the owner's verdicts on the phase's media checks; they count
+    only as part of a signed, in-force approval (ADR-0003).
+    """
 
     phase: Phase
     decision: Decision
@@ -160,6 +182,7 @@ class Approval(_Strict):
     commit: _Commit
     at: AwareDatetime
     return_to: Phase | None = None
+    checks: dict[_Name, ManualCheck] = {}
 
     @model_validator(mode="after")
     def _return_to_only_on_rejection(self) -> Self:
@@ -167,7 +190,30 @@ class Approval(_Strict):
             raise ValueError("a rejection needs return_to")
         if self.decision is Decision.APPROVED and self.return_to is not None:
             raise ValueError("only a rejection has return_to")
+        if self.checks and self.decision is not Decision.APPROVED:
+            raise ValueError("only an approval has checks")
+        allowed = MEDIA_CHECKS.get(self.phase, ())
+        unknown = sorted(set(self.checks) - set(allowed))
+        if unknown:
+            raise ValueError(
+                f"not media checks of {self.phase.value}: {', '.join(unknown)}"
+            )
         return self
+
+    def __hash__(self) -> int:
+        # Every field, verdicts included, is the record's identity: history
+        # splitting counts a record only if a trusted commit introduced it whole.
+        return hash(
+            (
+                self.phase,
+                self.decision,
+                self.approver,
+                self.commit,
+                self.at,
+                self.return_to,
+                tuple(sorted(self.checks.items())),
+            )
+        )
 
 
 class ApprovalsFile(_Strict):

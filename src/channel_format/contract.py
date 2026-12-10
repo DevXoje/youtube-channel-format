@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from channel_format.repo import (
+    MEDIA_CHECKS,
     PHASES,
     Channel,
     Phase,
@@ -40,6 +41,7 @@ __all__ = [
     "approve",
     "contract_document",
     "evaluate",
+    "gated",
     "reject",
     "spec",
     "start",
@@ -47,7 +49,8 @@ __all__ = [
     "thresholds",
 ]
 
-CONTRACT_VERSION: Final = 1
+CONTRACT_VERSION: Final = 2
+"""2: a phase with media checks is gated when the channel runs them `manual`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,8 @@ class CheckSpec:
     id: str
     description: str
     thresholds: tuple[str, ...] = ()
+    media: bool = False
+    """Reads media files: manual (signed verdict) or tool mode (ADR-0003)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +71,11 @@ class PhaseSpec:
     checks: tuple[CheckSpec, ...]
     gated: bool = False
     coming_soon: bool = False
+
+    @property
+    def gated_when_manual(self) -> bool:
+        """Gated when the channel runs its media checks in `manual` mode."""
+        return self.gated or any(check.media for check in self.checks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,9 +114,19 @@ def _check(id: str, description: str, *thresholds: str) -> CheckSpec:
     return CheckSpec(id, description, thresholds)
 
 
+def _mark_media(item: PhaseSpec) -> PhaseSpec:
+    media = MEDIA_CHECKS.get(item.phase, ())
+    checks = tuple(
+        CheckSpec(c.id, c.description, c.thresholds, c.id in media) for c in item.checks
+    )
+    return PhaseSpec(
+        item.phase, item.deliverables, checks, item.gated, item.coming_soon
+    )
+
+
 _DURATION = ("min_duration_s", "max_duration_s")
 
-CONTRACT: Final[tuple[PhaseSpec, ...]] = (
+_PHASES: Final[tuple[PhaseSpec, ...]] = (
     PhaseSpec(
         Phase.TOPIC_SELECTION,
         "topic.md (topic, angle, audience)",
@@ -213,6 +233,8 @@ CONTRACT: Final[tuple[PhaseSpec, ...]] = (
     PhaseSpec(Phase.POST_PUBLICATION, "metrics", (), coming_soon=True),
 )
 
+CONTRACT: Final[tuple[PhaseSpec, ...]] = tuple(_mark_media(p) for p in _PHASES)
+
 _SPECS: Final = {spec.phase: spec for spec in CONTRACT}
 
 
@@ -231,12 +253,14 @@ def contract_document() -> dict[str, object]:
                 "id": item.phase.value,
                 "deliverables": item.deliverables,
                 "gated": item.gated,
+                "gated_when_manual": item.gated_when_manual,
                 "coming_soon": item.coming_soon,
                 "checks": [
                     {
                         "id": check.id,
                         "description": check.description,
                         "thresholds": list(check.thresholds),
+                        "media": check.media,
                     }
                     for check in item.checks
                 ],
@@ -251,6 +275,8 @@ class CheckResult:
     check: str
     passed: bool
     reason: str = ""
+    pending: bool = False
+    """A manual check waiting for the owner's verdict; never passing."""
 
 
 def thresholds(
@@ -287,6 +313,13 @@ def evaluate(
     return tuple(outcome)
 
 
+def gated(phase: Phase, channel: Channel | None) -> bool:
+    """Whether `phase` needs human approval for this channel (contract v2)."""
+    item = spec(phase)
+    manual = channel is not None and channel.media_checks == "manual"
+    return item.gated_when_manual if manual else item.gated
+
+
 class TransitionError(ValueError):
     """A transition the contract does not allow."""
 
@@ -314,11 +347,17 @@ def start(status: Status) -> Status:
 def submit(
     status: Status, channel: Channel | None, results: Iterable[CheckResult]
 ) -> Status:
-    """Report check results: failing, awaiting approval (gated) or done."""
+    """Report check results: failing, awaiting approval (gated) or done.
+
+    A pending manual check does not fail the submission of a gated phase: the
+    owner answers it when approving. Without a gate, pending is failing.
+    """
     _require(status, VideoState.IN_PROGRESS)
-    if not all(result.passed for result in evaluate(channel, status.phase, results)):
+    outcome = evaluate(channel, status.phase, results)
+    is_gated = gated(status.phase, channel)
+    if not all(r.passed or (r.pending and is_gated) for r in outcome):
         return Status(status.phase, VideoState.CHECKS_FAILING)
-    if spec(status.phase).gated:
+    if is_gated:
         return Status(status.phase, VideoState.AWAITING_APPROVAL)
     return Status(status.phase, VideoState.APPROVED)
 
@@ -326,8 +365,8 @@ def submit(
 def approve(
     status: Status, channel: Channel | None, results: Iterable[CheckResult]
 ) -> Status:
-    """Approve a gated phase; refused while any of its checks fail."""
-    if not spec(status.phase).gated:
+    """Approve a gated phase; refused while any check fails or is pending."""
+    if not gated(status.phase, channel):
         raise TransitionError(f"{status.phase.value} has no human gate")
     _require(status, VideoState.AWAITING_APPROVAL)
     failing = [
@@ -338,9 +377,9 @@ def approve(
     return Status(status.phase, VideoState.APPROVED)
 
 
-def reject(status: Status, return_to: Phase) -> Status:
+def reject(status: Status, return_to: Phase, channel: Channel | None = None) -> Status:
     """Reject a gated phase and send the video back to `return_to` or earlier."""
-    if not spec(status.phase).gated:
+    if not gated(status.phase, channel):
         raise TransitionError(f"{status.phase.value} has no human gate")
     _require(status, VideoState.AWAITING_APPROVAL)
     if PHASES.index(return_to) > PHASES.index(status.phase):

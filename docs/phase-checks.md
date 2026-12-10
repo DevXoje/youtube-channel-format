@@ -1,13 +1,14 @@
 # Phase checks
 
-`channel-format check <repo> [--video ID] [--phase P]` runs the checks of the
+`channel-format check <repo> [--video ID] [--phase P] [--pin SHA256:…]` runs the checks of the
 [phase contract](phase-contract.md) and prints JSON:
 
 ```json
 {
   "results": [
     {"video": "why-primes-matter", "phase": "export", "passed": false,
-     "checks": [{"check": "codec", "passed": false, "reason": "codec vp9, expected h264"}]}
+     "checks": [{"check": "codec", "passed": false, "pending": false,
+                 "reason": "owner verdict: fail: vp9, re-export"}]}
   ],
   "issues": []
 }
@@ -21,7 +22,25 @@ files the reader could not read. The library entry point is
 Every check reads its thresholds from `channel.yaml`. A missing threshold fails the
 check before anything runs: `missing threshold in channel.yaml: <phase>.<name>`.
 
-## Implemented checks
+## Media check modes
+
+`channel.yaml` selects the mode of the media checks with `media_checks`
+([ADR-0003](adr/0003-manual-media-checks.md)):
+
+- `manual`: the result is the owner's verdict in the phase's approval, read only
+  from a signed, in-force approval as `channel-format verify` reports it, with the
+  same pins (`--pin` or `CHANNEL_FORMAT_SIGNER_PINS`). `pass` passes; `fail`
+  fails with `owner verdict: fail` plus `: <note>`; no verdict (including no
+  pins, an unsigned, unpinned or expired approval) is `pending: true`, reason
+  `waiting for owner verdict`, and never passes.
+- `tool`: disabled for now; each media check fails with `tool mode is disabled`
+  and no tool runs. The tool implementations below are kept for when it is
+  enabled (`run_checks(..., tools_enabled=True)`, tests only).
+- Missing: each media check fails with `missing media_checks in channel.yaml`.
+
+Thresholds are still required in every mode.
+
+## Implemented checks (tool mode)
 
 | Phase | Check | Reads | Tool |
 |---|---|---|---|

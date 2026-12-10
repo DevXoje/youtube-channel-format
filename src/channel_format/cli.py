@@ -12,7 +12,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from channel_format.checks import run_checks
-from channel_format.repo import PHASES, VIDEOS_DIR, Phase, load_channel_repo
+from channel_format.contract import spec
+from channel_format.repo import (
+    PHASES,
+    VIDEOS_DIR,
+    ManualCheck,
+    Phase,
+    Video,
+    load_channel_repo,
+)
 from channel_format.validate import validate_repo
 from channel_format.verify import (
     ENV_PINS,
@@ -23,6 +31,23 @@ from channel_format.verify import (
     split_pins,
     verify_approvals,
 )
+
+
+def _pin_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--pin",
+        action="append",
+        default=[],
+        help=(
+            "trusted key fingerprint (SHA256:…); repeatable, each value split on "
+            f"commas or whitespace; default ${ENV_PINS}"
+        ),
+    )
+
+
+def _pins(args: argparse.Namespace, env: Mapping[str, str]) -> list[str]:
+    pin_args: list[str] = args.pin
+    return split_pins(pin_args or [env.get(ENV_PINS, "")])
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -38,22 +63,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("repo", type=Path, help="channel repo clone")
     verify.add_argument("--video", required=True, help="video id")
-    verify.add_argument(
-        "--pin",
-        action="append",
-        default=[],
-        help=(
-            "trusted key fingerprint (SHA256:…); repeatable, each value split on "
-            f"commas or whitespace; default ${ENV_PINS}"
-        ),
-    )
+    _pin_option(verify)
     check = commands.add_parser(
         "check",
         description=(
             "Run the phase checks of a channel repo clone and print the results as "
             "JSON; exit 1 when any check fails. Defaults: every video, each at its "
-            "current phase. Media checks need ffprobe and ffmpeg on PATH; asset "
-            "resolution needs an asset library, so it fails here."
+            "current phase. Media checks run in the channel's media_checks mode: "
+            "manual takes the owner's verdicts only from signed, in-force "
+            "approvals (pinned keys, as in verify) and is pending without one; "
+            "tool is disabled for now. Asset resolution needs an asset library, "
+            "so it fails here."
         ),
     )
     check.add_argument("repo", type=Path, help="channel repo clone")
@@ -63,6 +83,7 @@ def _parser() -> argparse.ArgumentParser:
         choices=[phase.value for phase in PHASES],
         help="phase to check (default: the video's current phase)",
     )
+    _pin_option(check)
     validate = commands.add_parser(
         "validate",
         description=(
@@ -86,7 +107,19 @@ def _validate(clone: Path) -> int:
     return 1 if problems else 0
 
 
-def _check(clone: Path, video_id: str | None, phase: str | None) -> int:
+def _verdicts(
+    clone: Path, video: Video, phase: Phase, pins: list[str], mode: str | None
+) -> Mapping[str, ManualCheck]:
+    """Manual verdicts of the phase's signed, in-force approval; else none."""
+    if mode != "manual" or not any(c.media for c in spec(phase).checks):
+        return {}
+    approval = verify_approvals(clone, video.id, pins).in_force.get(phase)
+    return approval.checks if approval else {}
+
+
+def _check(
+    clone: Path, video_id: str | None, phase: str | None, pins: list[str]
+) -> int:
     repo = load_channel_repo(clone)
     videos = [v for v in repo.videos if video_id in (None, v.id)]
     if video_id is not None and not videos:
@@ -95,14 +128,31 @@ def _check(clone: Path, video_id: str | None, phase: str | None) -> int:
     results: list[dict[str, object]] = []
     for video in videos:
         target = Phase(phase) if phase else video.phase
-        checks = run_checks(clone / VIDEOS_DIR / video.id, repo.channel, video, target)
+        mode = repo.channel.media_checks if repo.channel else None
+        try:
+            verdicts = _verdicts(clone, video, target, pins, mode)
+        except GitError as error:
+            print(f"cannot read git history: {error}", file=sys.stderr)
+            return 1
+        checks = run_checks(
+            clone / VIDEOS_DIR / video.id,
+            repo.channel,
+            video,
+            target,
+            verdicts=verdicts,
+        )
         results.append(
             {
                 "video": video.id,
                 "phase": target.value,
                 "passed": all(c.passed for c in checks),
                 "checks": [
-                    {"check": c.check, "passed": c.passed, "reason": c.reason}
+                    {
+                        "check": c.check,
+                        "passed": c.passed,
+                        "pending": c.pending,
+                        "reason": c.reason,
+                    }
                     for c in checks
                 ],
             }
@@ -116,13 +166,12 @@ def main(
     argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
 ) -> int:
     args = _parser().parse_args(argv)
+    env = os.environ if environ is None else environ
     if args.command == "validate":
         return _validate(args.repo)
     if args.command == "check":
-        return _check(args.repo, args.video, args.phase)
-    env = os.environ if environ is None else environ
-    pin_args: list[str] = args.pin
-    pins = split_pins(pin_args or [env.get(ENV_PINS, "")])
+        return _check(args.repo, args.video, args.phase, _pins(args, env))
+    pins = _pins(args, env)
     clone: Path = args.repo
     try:
         verdict = verify_approvals(clone, args.video, pins)

@@ -45,6 +45,7 @@ def channel(thresholds: dict[str, dict[str, object]] | None = None) -> Channel:
             "prefix": "c",
             "id": "c",
             "name": "C",
+            "media_checks": "tool",
             "thresholds": FULL_THRESHOLDS if thresholds is None else thresholds,
         }
     )
@@ -141,6 +142,7 @@ def result(
         phase,
         library=library,
         tools=tools or FakeTools(),
+        tools_enabled=True,
     )
     return next(r for r in results if r.check == check)
 
@@ -248,6 +250,7 @@ def test_export_checks_pass() -> None:
         video(Phase.EXPORT, ("final.mp4",)),
         Phase.EXPORT,
         tools=FakeTools(),
+        tools_enabled=True,
     )
     assert results == (
         CheckResult("resolution", True, ""),
@@ -306,7 +309,12 @@ def test_tool_failure_is_a_failing_check() -> None:
         raise ToolError(f"{argv[0]} failed")
 
     results = run_checks(
-        Path("/r"), channel(), video(Phase.EXPORT, ("f",)), Phase.EXPORT, tools=broken
+        Path("/r"),
+        channel(),
+        video(Phase.EXPORT, ("f",)),
+        Phase.EXPORT,
+        tools=broken,
+        tools_enabled=True,
     )
     assert {r.reason for r in results} == {"ffprobe failed"}
 
@@ -382,7 +390,12 @@ def test_undefined_check_with_threshold_reports_missing_threshold_first() -> Non
 def test_every_contract_check_reports_a_result() -> None:
     for item in CONTRACT:
         results = run_checks(
-            Path("/r"), channel(), video(item.phase), item.phase, tools=FakeTools()
+            Path("/r"),
+            channel(),
+            video(item.phase),
+            item.phase,
+            tools=FakeTools(),
+            tools_enabled=True,
         )
         assert [r.check for r in results] == [c.id for c in item.checks]
 
@@ -414,6 +427,7 @@ def test_cli_check_prints_json_and_fails_on_failures(
                     {
                         "check": "no_blocking_findings",
                         "passed": False,
+                        "pending": False,
                         "reason": NOT_DEFINED,
                     }
                 ],
@@ -457,8 +471,8 @@ def test_cli_check_export_without_deliverables_fails(
     out = json.loads(capsys.readouterr().out)
     assert code == 1
     assert [c["reason"] for c in out["results"][0]["checks"]] == [
-        "no deliverables for export in video.yaml",
-        "no deliverables for export in video.yaml",
+        "missing media_checks in channel.yaml",
+        "missing media_checks in channel.yaml",
         "missing threshold in channel.yaml: export.min_duration_s, "
         "export.max_duration_s",
     ]
@@ -469,6 +483,10 @@ def test_default_tools_report_a_tool_missing_from_path(
 ) -> None:
     monkeypatch.setenv("PATH", str(tmp_path))
     results = run_checks(
-        tmp_path, channel(), video(Phase.EXPORT, ("f.mp4",)), Phase.EXPORT
+        tmp_path,
+        channel(),
+        video(Phase.EXPORT, ("f.mp4",)),
+        Phase.EXPORT,
+        tools_enabled=True,
     )
     assert {r.reason for r in results} == {"tool not found: ffprobe"}

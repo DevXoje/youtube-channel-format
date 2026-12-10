@@ -60,6 +60,7 @@ thresholds:                # phase -> threshold name -> value
   script:
     min_duration_s: 240
     max_duration_s: 480
+media_checks: manual       # manual | tool (ADR-0003)
 ```
 
 - `format` is required, as in every file. The reader understands only `1`. Any other
@@ -69,6 +70,13 @@ thresholds:                # phase -> threshold name -> value
 - `thresholds` keys must be phase IDs (below). Values are scalars: number, string or
   boolean. Which thresholds exist and what they mean is defined by the phase contract;
   missing values have no default here.
+- `media_checks` selects how the media checks (`narration.duration_in_range`,
+  `narration.no_long_silences`, `export.resolution`, `export.codec`,
+  `export.duration_in_range`, `post_production.audio_levels`) run: `manual` (the
+  owner's signed verdict, see `approvals.yaml`) or `tool` (ffprobe/ffmpeg,
+  disabled for now: those checks fail with `tool mode is disabled`). It has no
+  default: without it they fail with `missing media_checks in channel.yaml`. In
+  `manual` mode `narration` and `export` are gated ([phase contract](phase-contract.md)).
 - Unknown keys are rejected.
 
 ## `videos/<video-id>/video.yaml`
@@ -116,6 +124,31 @@ records:
 ```
 
 `format` is `1`, with the same rule as `video.yaml`. `commit` is a full lowercase SHA-1 (40) or SHA-256 (64) hash.
+
+An approval may carry the owner's verdicts on the phase's media checks when the
+channel runs them in `manual` mode ([ADR-0003](adr/0003-manual-media-checks.md)):
+
+```yaml
+  - phase: export
+    decision: approved
+    approver: owner@example.test
+    commit: 3f1c2a9d4b5e6f708192a3b4c5d6e7f809a1b2c3
+    at: "2026-12-02T10:00:00Z"
+    checks:                  # media check id -> verdict
+      resolution:
+        verdict: pass        # pass | fail
+      codec:
+        verdict: fail
+        note: vp9, re-export  # optional
+```
+
+- `checks` is allowed only on `decision: approved` records, and its keys must be
+  media checks of the record's phase.
+- A verdict is part of its record: it counts only while the record is a valid
+  approval (below), that is, signed whole by a pinned key and in force. A record
+  edited later (a verdict changed or added) is a different record and counts only
+  if its own commit is signed. A media check with no counted verdict is
+  `pending`, never passing.
 
 ## `.channel-format/allowed_signers`
 

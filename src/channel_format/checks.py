@@ -9,23 +9,32 @@ tools (`ffprobe`, `ffmpeg`) through a `Tools` callable; a tool that is not
 installed fails the check with `tool not found: <tool>`. Asset resolution asks an
 `AssetLibrary` (life-os provides the vault implementation). Checks that need a
 deliverable format v1 does not define fail with `NOT_DEFINED` (issue #15).
+
+Media checks run in the mode `channel.yaml` selects with `media_checks`
+(ADR-0003): `manual` takes the owner's verdicts, which the caller must read
+only from a signed, in-force approval (`verify_approvals`), and a check with
+no verdict is pending; `tool` is disabled for now; no mode fails. The tool
+path stays behind `tools_enabled` until a later issue enables it.
 """
 
 import json
 import re
 import shutil
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Final, Protocol
 
 from channel_format.contract import CheckResult, CheckSpec, spec, thresholds
-from channel_format.repo import Channel, Phase, ThresholdValue, Video
+from channel_format.repo import Channel, ManualCheck, Phase, ThresholdValue, Video
 
 __all__ = [
     "LOUDNESS_TOLERANCE_LU",
+    "MEDIA_MODE_MISSING",
     "NOT_DEFINED",
+    "PENDING_VERDICT",
     "SILENCE_NOISE_DB",
+    "TOOL_MODE_DISABLED",
     "AssetLibrary",
     "ToolError",
     "ToolMissingError",
@@ -35,6 +44,9 @@ __all__ = [
 ]
 
 NOT_DEFINED: Final = "not defined by format v1"
+MEDIA_MODE_MISSING: Final = "missing media_checks in channel.yaml"
+TOOL_MODE_DISABLED: Final = "tool mode is disabled"
+PENDING_VERDICT: Final = "waiting for owner verdict"
 SILENCE_NOISE_DB: Final = -50
 """Audio below this level counts as silence (ffmpeg `silencedetect`)."""
 LOUDNESS_TOLERANCE_LU: Final = 1.0
@@ -231,6 +243,22 @@ class _Run:
         return NOT_DEFINED
 
 
+def _media_result(
+    check: CheckSpec, mode: str | None, verdicts: Mapping[str, ManualCheck]
+) -> CheckResult:
+    if mode is None:
+        return CheckResult(check.id, False, MEDIA_MODE_MISSING)
+    if mode != "manual":
+        return CheckResult(check.id, False, TOOL_MODE_DISABLED)
+    given = verdicts.get(check.id)
+    if given is None:
+        return CheckResult(check.id, False, PENDING_VERDICT, pending=True)
+    if given.verdict == "pass":
+        return CheckResult(check.id, True)
+    note = f": {given.note}" if given.note else ""
+    return CheckResult(check.id, False, f"owner verdict: fail{note}")
+
+
 def run_checks(
     folder: Path,
     channel: Channel | None,
@@ -239,14 +267,23 @@ def run_checks(
     *,
     library: AssetLibrary | None = None,
     tools: Tools = run_tool,
+    verdicts: Mapping[str, ManualCheck] | None = None,
+    tools_enabled: bool = False,
 ) -> tuple[CheckResult, ...]:
-    """One result per check of `phase`, for the video stored in `folder`."""
+    """One result per check of `phase`, for the video stored in `folder`.
+
+    `verdicts` must come from the phase's signed, in-force approval only.
+    """
     run = _Run(folder, video, phase, library, tools)
+    mode = channel.media_checks if channel else None
     results: list[CheckResult] = []
     for check in spec(phase).checks:
         values = thresholds(channel, phase, check)
         if isinstance(values, CheckResult):
             results.append(values)
+            continue
+        if check.media and not (mode == "tool" and tools_enabled):
+            results.append(_media_result(check, mode, verdicts or {}))
             continue
         try:
             reason = run.check(check, values)
