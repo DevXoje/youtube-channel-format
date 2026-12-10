@@ -847,3 +847,83 @@ def test_signed_empty_list_after_signed_records_keeps_the_break(
     _delete_unsigned(world)
     world.sign(world.approver, **ALL_PASS)
     assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def _touch(world: World, name: str) -> None:
+    (world.clone / name).write_text(f"{name}\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", name)
+
+
+def _signed_merge(world: World, *branches: str) -> None:
+    git(world.clone, "merge", "-q", "--no-ff", "--no-commit", *branches)
+    signed_commit(world.clone, world.approver, "m", when="2026-12-03T10:00:00+00:00")
+
+
+def _side_with(world: World, text: str, name: str = "side") -> None:
+    git(world.clone, "checkout", "-qb", name)
+    world.write(text)
+    git(world.clone, "commit", "-qm", f"agent on {name}")
+    git(world.clone, "checkout", "-q", "main")
+
+
+def _delete_then_restore_signed(world: World) -> None:
+    _delete_unsigned(world)
+    world.sign(world.approver, **ALL_PASS)  # the owner restores without reviewing
+
+
+def test_signed_fail_flipped_after_a_signed_merge_never_counts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(world.clone, "checkout", "-qb", "side")
+    world.sign(world.approver, **{**ALL_PASS, "codec": "fail"})
+    git(world.clone, "checkout", "-q", "main")
+    _touch(world, "o.txt")
+    _signed_merge(world, "side")
+    world.commit_unsigned(**ALL_PASS)
+    _delete_then_restore_signed(world)
+    assert world.check(capsys, world.pin)["codec"] == "fail"
+
+
+def test_signed_octopus_merge_arms_the_deletion_break(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _side_with(world, world.approvals_text(**{**ALL_PASS, "codec": "fail"}), "p1")
+    git(world.clone, "checkout", "-qb", "p2")
+    _touch(world, "p2.txt")
+    git(world.clone, "checkout", "-q", "main")
+    _touch(world, "o.txt")
+    _signed_merge(world, "p1", "p2")
+    world.commit_unsigned(**ALL_PASS)
+    _delete_then_restore_signed(world)
+    assert world.check(capsys, world.pin)["codec"] == "pending"
+
+
+def test_unsigned_merge_does_not_arm_so_first_creation_counts(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _side_with(world, world.approvals_text(**{**ALL_PASS, "codec": "fail"}))
+    _touch(world, "o.txt")
+    git(world.clone, "merge", "-q", "--no-ff", "--no-edit", "side")
+    _delete_then_restore_signed(world)
+    assert world.check(capsys, world.pin) == ALL_PASS
+
+
+def test_signed_merge_with_empty_records_does_not_arm(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _side_with(world, "format: 1\nrecords: []\n")
+    _touch(world, "o.txt")
+    _signed_merge(world, "side")
+    _delete_then_restore_signed(world)
+    assert world.check(capsys, world.pin) == ALL_PASS
+
+
+def test_signed_merge_with_a_broken_file_does_not_arm(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _side_with(world, "format: 1\nrecords:\n  - [broken\n")
+    _touch(world, "o.txt")
+    _signed_merge(world, "side")
+    _delete_then_restore_signed(world)
+    assert world.check(capsys, world.pin) == ALL_PASS
