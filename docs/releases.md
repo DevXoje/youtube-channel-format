@@ -16,7 +16,8 @@ Versioning follows SemVer and is automated with
 
 ## What a release publishes
 
-Each merge to `main` opens or updates a release PR with the new version and
+Each merge to `main` with releasable commits (`feat`, `fix` or a breaking change) opens or
+updates a release PR with the new version and
 `CHANGELOG.md` (generated from Conventional Commits; never edited by hand).
 Merging that PR is a human decision and creates the `vX.Y.Z` tag and the GitHub Release.
 No package is published to an index.
