@@ -14,6 +14,7 @@ from pathlib import Path
 from channel_format.checks import run_checks
 from channel_format.contract import spec
 from channel_format.repo import (
+    APPROVALS_FILE,
     PHASES,
     VIDEOS_DIR,
     ManualCheck,
@@ -122,10 +123,29 @@ def _check(
 ) -> int:
     repo = load_channel_repo(clone)
     videos = [v for v in repo.videos if video_id in (None, v.id)]
-    if video_id is not None and not videos:
+    # A video whose approvals.yaml is unreadable is listed failing, never
+    # dropped (ADR-0004).
+    unreadable = {
+        parts[1]: issue.reason
+        for issue in repo.issues
+        if len(parts := issue.where.split("/")) == 3
+        and parts[0] == VIDEOS_DIR
+        and parts[2] == APPROVALS_FILE
+        and video_id in (None, parts[1])
+    }
+    if video_id is not None and not videos and not unreadable:
         print(f"unknown video: {video_id}", file=sys.stderr)
         return 1
-    results: list[dict[str, object]] = []
+    results: list[dict[str, object]] = [
+        {
+            "video": vid,
+            "phase": phase,
+            "passed": False,
+            "problem": f"{APPROVALS_FILE} unreadable: {reason}",
+            "checks": [],
+        }
+        for vid, reason in sorted(unreadable.items())
+    ]
     for video in videos:
         target = Phase(phase) if phase else video.phase
         mode = repo.channel.media_checks if repo.channel else None

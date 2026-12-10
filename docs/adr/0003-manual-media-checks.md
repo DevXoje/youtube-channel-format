@@ -122,3 +122,11 @@ manual check unanswered" is the client's job (life-os).
   manual; verdicts live in each phase's own approval (no checks-only records,
   nothing moved to `post_production`).
 - **B.** A channel without `media_checks` fails its media checks; no default.
+
+## Amendment: unreadable approvals file (issue #23, ADR-0004)
+
+An invalid record (wrong phase or check) still makes the whole
+`approvals.yaml` unreadable, but `check` never drops the video: it lists it
+with `passed: false`, no checks and `problem: "approvals.yaml unreadable:
+<reason>"`, and exits 1. A verdict laundered through a broken file never
+counts (ADR-0002 amendment).
