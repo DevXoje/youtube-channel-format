@@ -7,8 +7,9 @@ only from `channel.yaml`: a missing one fails the check before anything runs.
 Media checks read the phase deliverables listed in `video.yaml` with external
 tools (`ffprobe`, `ffmpeg`) through a `Tools` callable; a tool that is not
 installed fails the check with `tool not found: <tool>`. Asset resolution asks an
-`AssetLibrary` (life-os provides the vault implementation). Checks that need a
-deliverable format v1 does not define fail with `NOT_DEFINED` (issue #15).
+`AssetLibrary` (life-os provides the vault implementation). The other checks
+read the deliverable formats of contract v3 (`formats`); a missing or malformed
+deliverable fails the check with its reason.
 
 Media checks run in the mode `channel.yaml` selects with `media_checks`
 (ADR-0003): `manual` takes the owner's verdicts, which the caller must read
@@ -21,19 +22,18 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Final, Protocol
 
+from channel_format import formats
 from channel_format.contract import CheckResult, CheckSpec, spec, thresholds
 from channel_format.repo import Channel, ManualCheck, Phase, ThresholdValue, Video
 
 __all__ = [
-    "LOUDNESS_TOLERANCE_LU",
     "MEDIA_MODE_MISSING",
-    "NOT_DEFINED",
+    "NO_TOOL_CHECK",
     "PENDING_VERDICT",
-    "SILENCE_NOISE_DB",
     "TOOL_MODE_DISABLED",
     "AssetLibrary",
     "ToolError",
@@ -43,14 +43,21 @@ __all__ = [
     "run_tool",
 ]
 
-NOT_DEFINED: Final = "not defined by format v1"
+NO_TOOL_CHECK: Final = "no tool implementation for this check"
+TOPIC: Final = "topic.md"
+TOPIC_FIELDS: Final = ("topic", "angle", "audience")
+RESEARCH: Final = "research.md"
+SCRIPT: Final = "script.md"
+REVIEW: Final = "review.md"
+MUSIC: Final = "music.yaml"
+POST_VIDEO: Final = "post/final.mp4"
+MARKETING: Final = "marketing.yaml"
+THUMBNAIL: Final = "thumbnail.png"
+PUBLICATION: Final = "publication.yaml"
+YOUTUBE_ID: Final = re.compile(r"[A-Za-z0-9_-]{11}")
 MEDIA_MODE_MISSING: Final = "missing media_checks in channel.yaml"
 TOOL_MODE_DISABLED: Final = "tool mode is disabled"
 PENDING_VERDICT: Final = "waiting for owner verdict"
-SILENCE_NOISE_DB: Final = -50
-"""Audio below this level counts as silence (ffmpeg `silencedetect`)."""
-LOUDNESS_TOLERANCE_LU: Final = 1.0
-"""Integrated loudness passes within this distance of `target_lufs`."""
 
 type Tools = Callable[[Sequence[str]], str]
 """Runs a tool and returns its stdout plus stderr; raises `ToolError`."""
@@ -92,6 +99,19 @@ def _number(value: ThresholdValue) -> float:
     return float(value)
 
 
+def _names(value: ThresholdValue) -> tuple[str, ...]:
+    if not isinstance(value, tuple) or not value:
+        raise ToolError(f"threshold must be a list of names: {value}")
+    return value
+
+
+def _size(value: ThresholdValue) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+)x(\d+)", str(value))
+    if match is None:
+        raise ToolError(f"threshold must be WIDTHxHEIGHT: {value}")
+    return int(match.group(1)), int(match.group(2))
+
+
 def _fmt(value: float) -> str:
     return f"{value:g}"
 
@@ -104,7 +124,9 @@ class _Run:
         phase: Phase,
         library: AssetLibrary | None,
         tools: Tools,
+        others: Sequence[Video],
     ) -> None:
+        self.others = others
         self.folder = folder
         self.video = video
         self.phase = phase
@@ -167,20 +189,114 @@ class _Run:
             return ""
         return f"duration {seconds:.1f}s outside {_fmt(low)}-{_fmt(high)}s"
 
+    def storyboard(self) -> list[formats.Scene]:
+        return formats.scenes(formats.read_text(self.folder, "storyboard.md"))
+
+    def unresolved(self, assets: Iterable[str]) -> str:
+        if self.library is None:
+            return "no asset library provided"
+        library = self.library
+        missing = [a for a in dict.fromkeys(assets) if not library.resolves(a)]
+        return f"unresolved assets: {', '.join(missing)}" if missing else ""
+
+    def topic_key(self, folder: Path) -> tuple[str, str]:
+        data = formats.frontmatter(formats.read_text(folder, TOPIC), TOPIC)
+        return (
+            formats.normalize(str(data.get("topic") or "")),
+            formats.normalize(str(data.get("angle") or "")),
+        )
+
     def check(self, check: CheckSpec, values: dict[str, ThresholdValue]) -> str:
         """The failure reason, or "" when the check passes."""
         key = (self.phase, check.id)
+        if key == (Phase.TOPIC_SELECTION, "required_fields"):
+            data = formats.frontmatter(formats.read_text(self.folder, TOPIC), TOPIC)
+            missing = [
+                name
+                for name in TOPIC_FIELDS
+                if not isinstance(data.get(name), str | int | float)
+                or not str(data.get(name)).strip()
+            ]
+            return f"missing fields in {TOPIC}: {', '.join(missing)}" if missing else ""
+        if key == (Phase.TOPIC_SELECTION, "not_duplicate"):
+            own = self.topic_key(self.folder)
+            for other in self.others:
+                if other.id == self.video.id:
+                    continue
+                try:
+                    theirs = self.topic_key(self.folder.parent / other.id)
+                except formats.FormatError:
+                    continue
+                if theirs == own:
+                    return f"same topic and angle as {other.id}"
+            return ""
+        if key == (Phase.RESEARCH, "min_sources"):
+            found = len(formats.sources(formats.read_text(self.folder, RESEARCH)))
+            need = _number(values["min_sources"])
+            return (
+                "" if found >= need else f"{found} sources, need at least {_fmt(need)}"
+            )
+        if key == (Phase.RESEARCH, "claims_cited"):
+            text = formats.read_text(self.folder, RESEARCH)
+            known = formats.sources(text)
+            uncited = [c for c, ids in formats.claims(text) if not ids & known]
+            return f"claims without a source: {'; '.join(uncited)}" if uncited else ""
+        if key == (Phase.SCRIPT, "follows_structure"):
+            structure = _names(values["structure"])
+            blocks = formats.script_blocks(formats.read_text(self.folder, SCRIPT))
+            missing = [b for b in structure if b not in blocks]
+            if missing:
+                return f"missing blocks: {', '.join(missing)}"
+            positions = [blocks.index(b) for b in structure]
+            if positions != sorted(positions):
+                return f"blocks out of order, expected {', '.join(structure)}"
+            return ""
+        if key == (Phase.SCRIPT, "duration_in_range"):
+            words = formats.script_words(formats.read_text(self.folder, SCRIPT))
+            per_minute = _number(values["words_per_minute"])
+            if per_minute <= 0:
+                raise ToolError("threshold must be positive: words_per_minute")
+            reason = self.in_range(values, words / per_minute * 60)
+            return f"estimated {reason}" if reason else ""
+        if key == (Phase.SCRIPT_REVIEW, "no_blocking_findings"):
+            found = formats.findings(formats.read_text(self.folder, REVIEW))
+            blocking = found.count("blocking")
+            return f"{blocking} blocking findings" if blocking else ""
+        if key == (Phase.STORYBOARD, "script_coverage"):
+            blocks = formats.script_blocks(formats.read_text(self.folder, SCRIPT))
+            scenes = self.storyboard()
+            unknown = [s.id for s in scenes if s.block not in blocks]
+            if unknown:
+                return f"scenes for unknown blocks: {', '.join(unknown)}"
+            covered = {s.block for s in scenes}
+            bare = [b for b in blocks if b not in covered]
+            if bare:
+                return f"blocks without a scene: {', '.join(bare)}"
+            order = [blocks.index(s.block) for s in scenes]
+            if order != sorted(order):
+                return "scenes do not follow the script order"
+            return ""
+        if key == (Phase.STORYBOARD, "scene_assets"):
+            return self.unresolved(a for s in self.storyboard() for a in s.assets)
         if key == (Phase.MEDIA, "assets_resolve"):
-            if self.library is None:
-                return "no asset library provided"
-            library = self.library
-            missing = [a for a in self.video.assets if not library.resolves(a)]
-            return f"unresolved assets: {', '.join(missing)}" if missing else ""
+            named = [a for s in self.storyboard() for a in s.assets]
+            return self.unresolved([*named, *self.video.assets])
+        if key == (Phase.NARRATION, "scenes_covered"):
+            bare = [
+                s.id
+                for s in self.storyboard()
+                if not any(
+                    (self.folder / f"narration/{s.id}.{ext}").is_file()
+                    for ext in ("wav", "mp3")
+                )
+            ]
+            return f"scenes without narration: {', '.join(bare)}" if bare else ""
         if key == (Phase.NARRATION, "duration_in_range"):
             total = sum(self.duration(path) for path in self.files())
             return self.in_range(values, total)
         if key == (Phase.NARRATION, "no_long_silences"):
             limit = _fmt(_number(values["max_silence_s"]))
+            noise = _fmt(_number(values["silence_threshold_db"]))
             for path in self.files():
                 out = self.tools(
                     [
@@ -190,7 +306,7 @@ class _Run:
                         "-i",
                         str(path),
                         "-af",
-                        f"silencedetect=noise={SILENCE_NOISE_DB}dB:d={limit}",
+                        f"silencedetect=noise={noise}dB:d={limit}",
                         "-f",
                         "null",
                         "-",
@@ -214,15 +330,33 @@ class _Run:
             actual = str(self.video_stream(self.single()).get("codec_name"))
             expected = str(values["codec"])
             return "" if actual == expected else f"codec {actual}, expected {expected}"
+        if key == (Phase.POST_PRODUCTION, "music_licensed"):
+            tracks = formats.read_yaml(self.folder, MUSIC).get("tracks")
+            if not isinstance(tracks, list):
+                return f"no tracks list in {MUSIC}"
+            unlicensed = [
+                str(t.get("title") or f"#{n}") if isinstance(t, dict) else f"#{n}"
+                for n, t in enumerate(tracks, start=1)
+                if not (isinstance(t, dict) and str(t.get("license") or "").strip())
+            ]
+            return (
+                f"tracks without a license: {', '.join(unlicensed)}"
+                if unlicensed
+                else ""
+            )
         if key == (Phase.POST_PRODUCTION, "audio_levels"):
             target = _number(values["target_lufs"])
+            tolerance = _number(values["lufs_tolerance"])
+            path = self.folder / POST_VIDEO
+            if not path.is_file():
+                raise formats.FormatError(f"missing {POST_VIDEO}")
             out = self.tools(
                 [
                     "ffmpeg",
                     "-hide_banner",
                     "-nostats",
                     "-i",
-                    str(self.single()),
+                    str(path),
                     "-af",
                     "ebur128",
                     "-f",
@@ -234,13 +368,56 @@ class _Run:
             if not found:
                 raise ToolError("ffmpeg reported no loudness")
             lufs = float(found[-1])
-            if abs(lufs - target) <= LOUDNESS_TOLERANCE_LU:
+            if abs(lufs - target) <= tolerance:
                 return ""
             return (
-                f"loudness {lufs:.1f} LUFS, target {_fmt(target)} "
-                f"±{_fmt(LOUDNESS_TOLERANCE_LU)} LU"
+                f"loudness {lufs:.1f} LUFS, target {_fmt(target)} ±{_fmt(tolerance)} LU"
             )
-        return NOT_DEFINED
+        if key == (Phase.MARKETING, "length_limits"):
+            data = formats.read_yaml(self.folder, MARKETING)
+            title, description, tags = (
+                data.get("title"),
+                data.get("description"),
+                data.get("tags"),
+            )
+            if not isinstance(title, str) or not isinstance(description, str):
+                return f"{MARKETING} needs title and description"
+            if not isinstance(tags, list):
+                return f"{MARKETING} needs a tags list"
+            over = [
+                f"{name} {size}, max {_fmt(limit)}"
+                for name, size, limit in (
+                    ("title chars", len(title), _number(values["max_title_chars"])),
+                    (
+                        "description chars",
+                        len(description),
+                        _number(values["max_description_chars"]),
+                    ),
+                    ("tags", len(tags), _number(values["max_tags"])),
+                )
+                if size > limit
+            ]
+            return "; ".join(over)
+        if key == (Phase.MARKETING, "valid_thumbnail"):
+            name = formats.read_yaml(self.folder, MARKETING).get("thumbnail")
+            name = name if isinstance(name, str) and name else THUMBNAIL
+            width, height = formats.png_size(
+                formats.read_bytes(self.folder, name), name
+            )
+            low_w, low_h = _size(values["thumbnail"])
+            if width < low_w or height < low_h:
+                return f"thumbnail {width}x{height} smaller than {low_w}x{low_h}"
+            if width * 9 != height * 16:
+                return f"thumbnail {width}x{height} is not 16:9"
+            return ""
+        if key == (Phase.PUBLICATION, "video_id_recorded"):
+            youtube_id = formats.read_yaml(self.folder, PUBLICATION).get("youtube_id")
+            if youtube_id is None or youtube_id == "":
+                return f"no youtube_id in {PUBLICATION}"
+            if not isinstance(youtube_id, str) or not YOUTUBE_ID.fullmatch(youtube_id):
+                return f"malformed youtube_id in {PUBLICATION}"
+            return ""
+        return NO_TOOL_CHECK
 
 
 def _media_result(
@@ -269,12 +446,16 @@ def run_checks(
     tools: Tools = run_tool,
     verdicts: Mapping[str, ManualCheck] | None = None,
     tools_enabled: bool = False,
+    others: Sequence[Video] = (),
 ) -> tuple[CheckResult, ...]:
     """One result per check of `phase`, for the video stored in `folder`.
 
+    `others` are the channel's videos, stored next to `folder`; `not_duplicate`
+    compares against their `topic.md`.
+
     `verdicts` must come from the phase's signed, in-force approval only.
     """
-    run = _Run(folder, video, phase, library, tools)
+    run = _Run(folder, video, phase, library, tools, others)
     mode = channel.media_checks if channel else None
     results: list[CheckResult] = []
     for check in spec(phase).checks:
@@ -287,7 +468,7 @@ def run_checks(
             continue
         try:
             reason = run.check(check, values)
-        except ToolError as error:
+        except (ToolError, formats.FormatError) as error:
             reason = str(error)
         results.append(CheckResult(check.id, not reason, reason))
     return tuple(results)

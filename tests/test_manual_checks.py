@@ -37,14 +37,20 @@ from channel_format.verify import PRINCIPAL, SIGNERS_FILE, fingerprint, verify_a
 FIXTURES = Path(__file__).parent / "fixtures"
 VIDEO = "why-primes-matter"
 THRESHOLDS: dict[str, dict[str, object]] = {
-    "narration": {"min_duration_s": 10, "max_duration_s": 20, "max_silence_s": 2},
+    "narration": {
+        "min_duration_s": 10,
+        "max_duration_s": 20,
+        "max_silence_s": 2,
+        "silence_threshold_db": -50,
+    },
+    "animation": {"max_sync_offset_ms": 100},
     "export": {
         "min_duration_s": 10,
         "max_duration_s": 20,
         "resolution": "1920x1080",
         "codec": "h264",
     },
-    "post_production": {"target_lufs": -14},
+    "post_production": {"target_lufs": -14, "lufs_tolerance": 1},
 }
 SHA = "a" * 40
 
@@ -84,9 +90,10 @@ def no_tools(argv: object) -> str:
 # Schema
 
 
-def test_media_checks_are_the_narration_export_and_audio_level_checks() -> None:
+def test_media_checks_are_the_narration_animation_export_and_audio_checks() -> None:
     assert MEDIA_CHECKS == {
         Phase.NARRATION: ("duration_in_range", "no_long_silences"),
+        Phase.ANIMATION: ("synced_to_narration",),
         Phase.EXPORT: ("resolution", "codec", "duration_in_range"),
         Phase.POST_PRODUCTION: ("audio_levels",),
     }
@@ -146,10 +153,10 @@ def test_template_channel_selects_manual() -> None:
 # Contract
 
 
-def test_contract_version_is_2_and_marks_media_checks() -> None:
-    assert CONTRACT_VERSION == 2
+def test_contract_version_is_3_and_marks_media_checks() -> None:
+    assert CONTRACT_VERSION == 3
     document = contract_document()
-    assert document["version"] == 2
+    assert document["version"] == 3
     phases: dict[str, Any] = {
         p["id"]: p for p in cast(list[dict[str, Any]], document["phases"])
     }
@@ -163,9 +170,12 @@ def test_contract_version_is_2_and_marks_media_checks() -> None:
         "duration_in_range": True,
     }
     assert phases["research"]["gated_when_manual"] is False
+    animation = phases["animation"]
+    assert (animation["gated"], animation["gated_when_manual"]) == (False, True)
+    assert [c["media"] for c in animation["checks"]] == [True]
 
 
-@pytest.mark.parametrize("phase", [Phase.NARRATION, Phase.EXPORT])
+@pytest.mark.parametrize("phase", [Phase.NARRATION, Phase.ANIMATION, Phase.EXPORT])
 def test_media_phases_are_gated_only_in_manual_mode(phase: Phase) -> None:
     assert gated(phase, channel("manual"))
     assert not gated(phase, channel("tool"))
@@ -175,7 +185,7 @@ def test_media_phases_are_gated_only_in_manual_mode(phase: Phase) -> None:
 
 def test_post_production_and_non_media_phases_keep_their_gate() -> None:
     for item in CONTRACT:
-        if item.phase not in (Phase.NARRATION, Phase.EXPORT):
+        if item.phase not in (Phase.NARRATION, Phase.ANIMATION, Phase.EXPORT):
             for mode in ("manual", "tool", None):
                 assert gated(item.phase, channel(mode)) == item.gated
 
@@ -324,7 +334,7 @@ class World:
         channel_yaml.write_text(
             channel_yaml.read_text()
             + "  narration:\n    min_duration_s: 1\n    max_duration_s: 9\n"
-            "    max_silence_s: 2\n"
+            "    max_silence_s: 2\n    silence_threshold_db: -50\n"
             "  export:\n    min_duration_s: 1\n    max_duration_s: 9\n"
             "media_checks: manual\n"
         )

@@ -81,7 +81,7 @@ def test_versioned_document_matches_the_contract() -> None:
     assert phases[1] == {
         "order": 2,
         "id": "research",
-        "deliverables": "research.md plus sources",
+        "deliverables": "research.md: ## Sources [S<n>] and ## Claims citing them",
         "gated": False,
         "gated_when_manual": False,
         "coming_soon": False,
@@ -120,9 +120,14 @@ def test_missing_threshold_is_a_failing_check_not_a_default() -> None:
         CheckResult(
             "duration_in_range",
             False,
-            "missing threshold in channel.yaml: script.max_duration_s",
+            "missing threshold in channel.yaml: script.max_duration_s, "
+            "script.words_per_minute",
         ),
-        CheckResult("follows_structure", True),
+        CheckResult(
+            "follows_structure",
+            False,
+            "missing threshold in channel.yaml: script.structure",
+        ),
     )
 
 
