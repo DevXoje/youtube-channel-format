@@ -17,6 +17,7 @@ from channel_format.repo import (
     APPROVALS_FILE,
     PHASES,
     VIDEOS_DIR,
+    Approval,
     ManualCheck,
     Phase,
     Video,
@@ -59,7 +60,8 @@ def _parser() -> argparse.ArgumentParser:
         description=(
             "Print, as JSON, the approvals in force for one video of a channel repo "
             f"clone. Keys come from {SIGNERS_FILE} but only pinned ones are used "
-            "(ADR-0002); with none, no approval counts."
+            "(ADR-0002); with none, no approval counts. Also prints the current "
+            "signed rejection with its reason, or null."
         ),
     )
     verify.add_argument("repo", type=Path, help="channel repo clone")
@@ -182,6 +184,18 @@ def _check(
     return 0 if all(r["passed"] for r in results) else 1
 
 
+def _rejection(record: Approval | None) -> dict[str, str | None] | None:
+    if record is None:
+        return None
+    return {
+        "phase": record.phase.value,
+        "return_to": record.return_to.value if record.return_to else None,
+        "approver": record.approver,
+        "at": format_utc(record.at),
+        "reason": record.reason,
+    }
+
+
 def main(
     argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = None
 ) -> int:
@@ -216,6 +230,7 @@ def main(
                 verdict.in_force.items(), key=lambda i: PHASES.index(i[0])
             )
         ],
+        "rejection": _rejection(verdict.rejection),
         "ignored": [describe(record) for record in verdict.ignored],
         "removed": [describe(record) for record in verdict.removed],
         "trusted_keys": verdict.trusted_keys,

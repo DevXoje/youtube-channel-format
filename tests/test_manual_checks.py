@@ -551,6 +551,7 @@ def test_signed_rejection_expires_verdicts(
         "    approver: owner-sub\n"
         f"    commit: {world.export_commit}\n"
         '    at: "2026-12-03T10:00:00Z"\n'
+        "    reason: Narration drifts.\n"
     )
     signed_commit(
         world.clone, world.approver, "reject", when="2026-12-03T10:00:00+00:00"
