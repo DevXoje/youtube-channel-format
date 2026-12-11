@@ -13,7 +13,8 @@ import pytest
 from tests.gitkeys import allowed_signers, git, make_key, signed_commit
 
 from channel_format.cli import main
-from channel_format.repo import Phase
+from channel_format.contract import channel_contract
+from channel_format.repo import Phase, load_channel_repo
 from channel_format.verify import (
     ENV_PINS,
     LEGACY_SIGNERS_FILE,
@@ -841,3 +842,58 @@ def test_downgrade_keeps_binding_for_a_float_contract(world: World) -> None:
     _edit_image(world)
     pins = [fingerprint_of(world.approver)]
     assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_v4_declared_through_a_symlinked_channel_yaml_still_binds(
+    world: World,
+) -> None:
+    conf = world.clone / "conf"
+    conf.mkdir()
+    target = conf / "ch.yaml"
+    text = (world.clone / "channel.yaml").read_text()
+    target.write_text(text.replace("format: 1\n", "format: 1\ncontract: 4\n", 1))
+    (world.clone / "channel.yaml").unlink()
+    (world.clone / "channel.yaml").symlink_to("conf/ch.yaml")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "symlinked channel.yaml")
+    _storyboard_world(world, contract=None)
+    ran_v4 = channel_contract(load_channel_repo(world.clone).channel) == 4
+    target.write_text(target.read_text().replace("contract: 4\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "drop in target")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    in_force = verify_approvals(world.clone, VIDEO, pins).in_force
+    assert not (ran_v4 and Phase.STORYBOARD in in_force)
+
+
+def test_v4_declared_in_a_case_variant_channel_yaml_still_binds(
+    world: World,
+) -> None:
+    if not (world.clone / "CHANNEL.YAML").exists():
+        pytest.skip("case-sensitive file system")
+    text = (world.clone / "channel.yaml").read_text()
+    git(world.clone, "rm", "-q", "channel.yaml")
+    upper = world.clone / "Channel.yaml"
+    upper.write_text(text.replace("format: 1\n", "format: 1\ncontract: 4\n", 1))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "Channel.yaml v4")
+    _storyboard_world(world, contract=None)
+    ran_v4 = channel_contract(load_channel_repo(world.clone).channel) == 4
+    upper.write_text(upper.read_text().replace("contract: 4\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "drop")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    in_force = verify_approvals(world.clone, VIDEO, pins).in_force
+    assert not (ran_v4 and Phase.STORYBOARD in in_force)
+
+
+def test_contract_needs_a_regular_channel_yaml(tmp_path: Path) -> None:
+    (tmp_path / "real.yaml").write_text(
+        "format: 1\ncontract: 4\nprefix: c\nid: c\nname: C\n"
+    )
+    (tmp_path / "channel.yaml").symlink_to("real.yaml")
+    repo = load_channel_repo(tmp_path)
+    assert channel_contract(repo.channel) == 3
+    assert any("regular channel.yaml" in i.reason for i in repo.issues)

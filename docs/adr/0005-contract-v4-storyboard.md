@@ -36,7 +36,11 @@ contract: 4   # optional; 3 or 4; absent means 3
   `channel.yaml` declares `contract: 4` at HEAD or at any earlier commit (judged
   like `Channel` reads it, so `4.0` counts): once a channel opts in, an agent
   that drops `contract` cannot shrink what an approval binds. Opting out of v4
-  does not relax the binding. On a v3 channel it binds only what `video.yaml` lists, as
+  does not relax the binding.
+  `contract` counts only in a regular file named exactly `channel.yaml`: a
+  symlink or a case variant (found by a case-insensitive file system) keeps the
+  channel on 3 with a read issue, so the checks and the history scan always read
+  the same blob. On a v3 channel it binds only what `video.yaml` lists, as
   before.
 - `CONTRACT_VERSION` is 4 and `phase-contract.v4.json` describes every check with
   its `since`; `phase-contract.v3.json` stays for reference. Other values of

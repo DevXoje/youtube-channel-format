@@ -286,11 +286,29 @@ class ChannelRepo:
     issues: list[ReadIssue] = field(default_factory=lambda: [])
 
 
+def _regular_channel_file(root: Path) -> bool:
+    """`channel.yaml` is a regular file with exactly that name, not a symlink
+    or a case variant found by a case-insensitive file system."""
+    path = root / CHANNEL_FILE
+    try:
+        names = {entry.name for entry in root.iterdir()}
+    except OSError:
+        return False
+    return CHANNEL_FILE in names and path.is_file() and not path.is_symlink()
+
+
 def load_channel_repo(root: Path) -> ChannelRepo:
     """Read a local clone of a channel repo. Paths in issues are repo-relative."""
     repo = ChannelRepo()
     try:
         repo.channel = _read_channel(root / CHANNEL_FILE)
+        if repo.channel.contract != 3 and not _regular_channel_file(root):
+            # verify reads `contract` from Git history at this exact path, so a
+            # symlink or a case variant must not opt in (ADR-0005).
+            repo.issues.append(
+                ReadIssue(CHANNEL_FILE, "contract needs a regular channel.yaml")
+            )
+            repo.channel = repo.channel.model_copy(update={"contract": 3})
     except UnsupportedFormatError as error:
         # Another format may lay videos out differently: read nothing more.
         repo.issues.append(ReadIssue(CHANNEL_FILE, describe(error)))
