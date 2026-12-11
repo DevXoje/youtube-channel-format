@@ -44,9 +44,10 @@ reference. No per-repo contract selection is added.
 - JSON: duplicate keys, `NaN`/`Infinity` and deep nesting are format errors,
   never crashes.
 - Paths: a panel `id` is 1-64 characters of `[A-Za-z0-9_-]` and `image` must be
-  exactly `images/<id>.png`, so no traversal reaches the file system; reads still
-  go through the spec-v1 containment check, which refuses symlinks leaving the
-  video folder.
+  exactly `images/<id>.png`, so no traversal reaches the file system. Reads of
+  `storyboard.json` and panel images refuse any symlink below the video folder:
+  the approval binds Git paths, and a symlink to an unbound file would let the
+  content change without expiring it.
 
 ## Consequences
 

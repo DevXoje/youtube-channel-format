@@ -82,8 +82,15 @@ def read_bytes(folder: Path, name: str) -> bytes:
 
 
 def read_capped(folder: Path, name: str, limit: int) -> bytes:
-    """Like `read_bytes`, but refuses files larger than `limit` bytes."""
+    """Like `read_bytes`, but refuses files larger than `limit` bytes and
+    symlinks anywhere below `folder`: approvals bind Git paths, so a symlink
+    would change content without touching them."""
     path = _inside(folder, name)
+    current = folder
+    for part in Path(name).parts:
+        current = current / part
+        if current.is_symlink():
+            raise FormatError(f"{name} is a symlink")
     if not path.is_file():
         raise FormatError(f"missing {name}")
     too_big = FormatError(f"{name} is larger than {limit} bytes")
@@ -250,13 +257,21 @@ def _no_constant(name: str) -> object:
     raise ValueError(f"not a JSON number: {name}")
 
 
+def _positive_finite(value: float) -> bool:
+    try:
+        return math.isfinite(value) and value > 0
+    except OverflowError:
+        return False
+
+
 def _panel(item: object) -> Panel:
     if not isinstance(item, dict):
         raise FormatError("every panel must be an object")
     fields: dict[str, object] = item  # pyright: ignore[reportUnknownVariableType]
     raw_id = fields.get("id")
-    if not isinstance(raw_id, str) or not _PANEL_ID.match(raw_id):
-        raise FormatError(f"panel {raw_id}: id must be [A-Za-z0-9_-], up to 64")
+    if not isinstance(raw_id, str) or not _PANEL_ID.fullmatch(raw_id):
+        shown = str(raw_id)[:80]
+        raise FormatError(f"panel {shown}: id must be [A-Za-z0-9_-], up to 64")
     where = f"panel {raw_id}"
     for key in fields:
         if key not in _REQUIRED and key not in _OPTIONAL:
@@ -273,8 +288,7 @@ def _panel(item: object) -> Panel:
     if (
         isinstance(duration, bool)
         or not isinstance(duration, int | float)
-        or not math.isfinite(duration)
-        or duration <= 0
+        or not _positive_finite(duration)
     ):
         raise FormatError(f"{where}: duration_s must be a positive number")
     assets = fields.get("assets")

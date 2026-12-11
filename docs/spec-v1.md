@@ -189,7 +189,8 @@ malformed deliverable fails the checks that read it.
   keys, duplicate panel IDs and `NaN`/`Infinity` are rejected; the file is at most
   1 MiB. `panels_match` passes when the panels have the same IDs, blocks, order and
   assets as the scenes of `storyboard.md`. `panel_images` passes when every `image`
-  is a PNG of at most 5 MiB inside the video folder (symlinks out of it fail).
+  is a PNG of at most 5 MiB inside the video folder; `storyboard.json`, `images/`
+  and the images must not be symlinks, so the approval binding sees every change.
   `duration_in_range` passes when the sum of `duration_s` is within
   `storyboard.min_duration_s`..`storyboard.max_duration_s`.
 

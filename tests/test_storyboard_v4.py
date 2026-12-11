@@ -241,3 +241,36 @@ def test_storyboard_duration_without_threshold_fails(folder: Path) -> None:
     result = check(folder, SB, "duration_in_range", THRESHOLDS, LIB)
     assert not result.passed
     assert "min_duration_s" in result.reason
+
+
+def test_panel_id_with_trailing_newline_is_refused(folder: Path) -> None:
+    board(folder, panels(panel("s1\n", "hook", ["logo"])))
+    assert run(folder, "panels_match").reason.startswith("panel s1\n: id must be")
+
+
+@pytest.mark.parametrize("raw", ["1" + "0" * 400, "1e400", "-1e400"])
+def test_huge_duration_is_a_format_error_not_a_crash(folder: Path, raw: str) -> None:
+    body = (
+        '{"panels": [{"id": "s1", "block": "hook", "narration": "", '
+        f'"duration_s": {raw}, "assets": ["logo"]}}]}}'
+    )
+    board(folder, body)
+    assert run(folder, "panels_match") == CheckResult(
+        "panels_match", False, "panel s1: duration_s must be a positive number"
+    )
+
+
+@pytest.mark.parametrize("link", ["images/s1.png", "storyboard.json", "images"])
+def test_symlink_inside_the_folder_is_refused(folder: Path, link: str) -> None:
+    """A symlink would let the agent change content without touching the bound
+    paths, so the approval would not expire."""
+    board(folder)
+    target = folder / link
+    moved = folder / f"real-{link.replace('/', '-')}"
+    target.rename(moved)
+    os.symlink(moved.relative_to(target.parent, walk_up=True), target)
+    name = "images/s1.png" if link == "images" else link
+    check_name = "panels_match" if link == "storyboard.json" else "panel_images"
+    assert run(folder, check_name) == CheckResult(
+        check_name, False, f"{name} is a symlink"
+    )
