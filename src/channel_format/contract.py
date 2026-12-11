@@ -19,7 +19,6 @@ from typing import Final
 from channel_format.repo import (
     MEDIA_CHECKS,
     PHASES,
-    VIDEO_FILE,
     Channel,
     Phase,
     ThresholdValue,
@@ -62,8 +61,8 @@ check; new thresholds `script.structure`, `script.words_per_minute`,
 storyboard checks `panels_match`, `panel_images` and `duration_in_range`
 (thresholds `storyboard.min_duration_s`/`max_duration_s`); the storyboard
 approval also binds `storyboard.json` and every file in `images/`.
-Every phase approval binds the files its checks read (`CheckSpec.reads`) and
-`video.yaml`, listed in `video.yaml` or not (ADR-0005)."""
+Every phase approval binds the files its checks read (`CheckSpec.reads`),
+listed in `video.yaml` or not; `video.yaml` itself is not bound (ADR-0005)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,11 +372,12 @@ def checks_for(phase: Phase, channel: Channel | None) -> tuple[CheckSpec, ...]:
 
 def fixed_files(phase: Phase, version: int) -> tuple[str, ...]:
     """What every approval of `phase` binds on contract `version`, listed in
-    `video.yaml` or not: the files its checks read (`CheckSpec.reads`) and
-    `video.yaml` (owner decision on #32, ADR-0005). Paths are relative to the
-    video folder; a folder covers every file below it."""
+    `video.yaml` or not: the files its checks read (`CheckSpec.reads`), earlier
+    phases' files included (owner decision on #32, ADR-0005). `video.yaml` is
+    not bound, so advancing the phase expires nothing. Paths are relative to
+    the video folder; a folder covers every file below it."""
     reads = [name for c in spec(phase).checks if c.since <= version for name in c.reads]
-    return tuple(dict.fromkeys([*reads, VIDEO_FILE]))
+    return tuple(dict.fromkeys(reads))
 
 
 def contract_document() -> dict[str, object]:

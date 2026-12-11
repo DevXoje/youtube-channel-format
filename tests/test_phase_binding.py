@@ -1,8 +1,9 @@
-"""Each phase approval binds the files its checks read, plus `video.yaml` (#32).
+"""Each phase approval binds the files its checks read (#32).
 
 The `deliverables` listing of `video.yaml` is unsigned: it can add bound files
-but never remove the fixed files the phase's checks read (S6). `check` reports
-Git tree entries that fold onto a file it reads (S7).
+but never remove the fixed files the phase's checks read (S6). `video.yaml`
+itself is not bound, so advancing the phase expires nothing (L4). `check`
+reports Git tree entries that fold onto a file it reads (S7).
 """
 
 import json
@@ -78,19 +79,23 @@ def test_unlisted_storyboard_files_still_bind_the_storyboard_approval(
     assert Phase.STORYBOARD not in _in_force(world)
 
 
-def test_relisting_deliverables_after_the_approval_expires_it(world: World) -> None:
+def test_relisting_deliverables_keeps_the_approval_until_script_md_changes(
+    world: World,
+) -> None:
     world.approve("script")
     _relist(world, "script", "script.md", ["topic.md"])
     world.edit("video.yaml")
+    assert Phase.SCRIPT in _in_force(world)
+    world.edit("script.md")
     assert Phase.SCRIPT not in _in_force(world)
 
 
-def test_advancing_the_phase_in_video_yaml_expires_earlier_approvals(
+def test_advancing_the_phase_in_video_yaml_expires_no_approval(
     world: World,
 ) -> None:
-    """Owner rule (S6): `video.yaml` is bound to every phase approval, so the
-    agent's own phase advance (`phase`, `state`) expires the approval it
-    advanced on. Kept as a test so the consequence stays visible."""
+    """Owner decision L4: `video.yaml` is not bound, so the agent advancing
+    `phase`/`state` and listing the next phase's deliverables keeps the
+    approval it advanced on."""
     world.approve("script_review")
     assert Phase.SCRIPT_REVIEW in _in_force(world)
     path = world.folder / "video.yaml"
@@ -99,8 +104,16 @@ def test_advancing_the_phase_in_video_yaml_expires_earlier_approvals(
         .replace("phase: script_review", "phase: storyboard")
         .replace("state: awaiting_approval", "state: pending")
     )
+    write(world.folder, {"storyboard.md": BOARD})
+    world.list_deliverables("storyboard", ["storyboard.md"])
     world.edit("video.yaml")
-    assert Phase.SCRIPT_REVIEW not in _in_force(world)
+    assert Phase.SCRIPT_REVIEW in _in_force(world)
+
+
+def test_an_approval_with_no_bound_file_never_counts(world: World) -> None:
+    """`export` checks read only its listing; with none, nothing is bound."""
+    world.approve("export")
+    assert Phase.EXPORT not in _in_force(world)
 
 
 def test_editing_a_file_no_check_reads_keeps_the_approval(world: World) -> None:
@@ -214,7 +227,7 @@ def test_every_file_a_check_reads_is_bound(
         )
         for phase in PHASES:
             bound = bound_files(folder, video, phase, contract)
-            assert "video.yaml" in bound
+            assert "video.yaml" not in bound
             reads.clear()
             run_checks(
                 folder,

@@ -112,17 +112,16 @@ bound files are, on contract v3 and v4 alike (ADR-0005):
   `images/`), `storyboard.md` (media), `storyboard.md` and `narration/`
   (narration), `music.yaml` and `post/final.mp4` (post_production),
   `marketing.yaml`, `thumbnail.png` and the thumbnail `marketing.yaml` names
-  (marketing), `publication.yaml`; a folder covers every file below it;
-- `videos/<id>/video.yaml`.
+  (marketing), `publication.yaml`; a folder covers every file below it.
 
 The listing can add bound files but never remove one: `video.yaml` is unsigned.
+`video.yaml` itself is not bound, so advancing `phase`/`state` or relisting
+expires nothing; a phase with no bound file has no approval in force.
 The other videos' `topic.md`, read by `not_duplicate`, are bound by their own
 videos' approvals, not this one.
 
 - If a bound file changes later (the last commit touching them differs), the
-  approval expires and the phase needs approval again. Because `video.yaml` is
-  bound, any `video.yaml` commit, including the agent advancing `phase` or
-  `state`, expires every approval in force.
+  approval expires and the phase needs approval again.
 - A rejection names `return_to`: the video goes back to that phase, and the approvals of
   that phase and every later phase expire.
 

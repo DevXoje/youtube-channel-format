@@ -35,6 +35,7 @@ from channel_format.contract import (
     thresholds,
 )
 from channel_format.repo import (
+    VIDEO_FILE,
     VIDEOS_DIR,
     Channel,
     ManualCheck,
@@ -485,7 +486,7 @@ def bound_files(
 ) -> tuple[str, ...]:
     """Every file an approval of `phase` binds, relative to `folder`: the
     listed deliverables, the fixed files the phase's checks read on contract
-    `version` (`contract.fixed_files`, with `video.yaml`) and the thumbnail
+    `version` (`contract.fixed_files`) and the thumbnail
     `marketing.yaml` names. The listing adds bound files but never removes
     one, so what the checks read is always bound (ADR-0005). The other videos'
     `topic.md`, read by `not_duplicate`, belong to their own videos."""
@@ -507,11 +508,11 @@ def read_paths(
     version: int,
     others: Sequence[Video] = (),
 ) -> tuple[str, ...]:
-    """Repo-relative paths `run_checks` reads for `phase` of `video` in the repo
-    at `root`: its `bound_files` and, for `not_duplicate`, the other videos'
-    `topic.md`."""
+    """Repo-relative paths `check` reads for `phase` of `video` in the repo at
+    `root`: its `video.yaml` (read, though not bound), its `bound_files` and,
+    for `not_duplicate`, the other videos' `topic.md`."""
     folder = f"{VIDEOS_DIR}/{video.id}"
-    names = bound_files(root / folder, video, phase, version)
+    names = [VIDEO_FILE, *bound_files(root / folder, video, phase, version)]
     paths = [f"{folder}/{name}" for name in names]
     if phase is Phase.TOPIC_SELECTION:
         paths += [f"{VIDEOS_DIR}/{o.id}/{TOPIC}" for o in others if o.id != video.id]

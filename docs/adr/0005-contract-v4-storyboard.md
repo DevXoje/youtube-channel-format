@@ -96,64 +96,64 @@ contract: 4   # optional; 3 or 4; absent means 3
   path and never crash `verify`. `check` reads the working tree and never
   makes an approval count, but with `.git` it reports the same collisions (owner
   decision on #32, S7): it folds the tree at `HEAD` against every file the
-  checked phase reads (`channel.yaml`, the phase's bound files and, for
-  `topic_selection`, the other videos' `topic.md`) and fails the video with
+  checked phase reads (`channel.yaml`, `video.yaml`, the phase's bound files
+  and, for `topic_selection`, the other videos' `topic.md`) and fails the video with
   `"problem": "tree entry <entry> collides with <path>"`.
 - Without `.git`, `verify` runs no Git command (the guard comes before the
   contract history scan) and behaves as before v4: no approval in force.
 
-## Every approval binds what its checks read, plus `video.yaml`
+## Every approval binds what its checks read
 
-Owner decision on #32 (S6), for v3 and v4 alike. Until now an approval bound only
-the deliverables `video.yaml` lists (plus, on v4, the storyboard files). The
-listing is unsigned while the checks open fixed names, so an agent could relist
-`script: [topic.md]`, edit `script.md` and keep the script approval in force.
+Owner decision on #32 (S6, narrowed by L4: `video.yaml` is not bound), for v3
+and v4 alike. Until now an approval bound only the deliverables `video.yaml`
+lists (plus, on v4, the storyboard files). The listing is unsigned while the
+checks open fixed names, so an agent could relist `script: [topic.md]`, edit
+`script.md` and keep the script approval in force.
 
 - Each `CheckSpec` declares `reads`: the fixed files of the video folder it
   opens besides the listing (`script_coverage` reads `script.md` and
   `storyboard.md`, `panel_images` reads `storyboard.json` and `images`, ...).
   `contract.fixed_files(phase, version)` is the union for the checks the
-  contract version runs, plus `video.yaml`; `checks.bound_files` adds the
-  listing and the thumbnail `marketing.yaml` names. `verify` binds exactly that
-  for every phase listed in `video.yaml` or with a signed approval, so the
-  listing can add bound files but never remove one. A test spies on the shared
-  reader (`files.find_exact`) while every check runs and fails if a check opens
-  a file that is not bound, so `reads` and the checks cannot drift apart.
+  contract version runs; `checks.bound_files` adds the listing and the
+  thumbnail `marketing.yaml` names. `verify` binds exactly that for every phase
+  listed in `video.yaml` or with a signed approval, so the listing can add
+  bound files but never remove one. A test spies on the shared reader
+  (`files.find_exact`) while every check runs and fails if a check opens a file
+  that is not bound, so `reads` and the checks cannot drift apart.
 - A phase binds the earlier phases' files its checks read: storyboard binds
   `script.md`; media binds `storyboard.md`; narration binds `storyboard.md` and
   `narration/`. Its checks passed against them, so a change re-opens the phase.
   The other videos' `topic.md` (read by `not_duplicate`) are not bound: they
   belong to their own videos and their own approvals.
-- `video.yaml` is bound to every phase: its `assets` feed `media.assets_resolve`
-  and its listing decides what binds.
+- `video.yaml` is not bound (L4): the agent writes `phase`, `state`,
+  `deliverables` and `assets` there as it advances, and advancing must expire
+  nothing. Relisting `deliverables` therefore keeps an approval while no bound
+  file changes. The `assets` that `media.assets_resolve` reads from it are not
+  bound either (`media` has no gate). A phase with no bound file at all (for
+  example `export` with nothing listed) gets no approval in force.
 - This changes v3 behavior: a v3 approval now expires when a fixed file its
-  checks read, or `video.yaml`, changes, even when it is not listed in
-  `deliverables`. A v3 storyboard approval still ignores `storyboard.json` and
-  `images/` unless they are listed (its checks never read them). An approval of a
-  phase `video.yaml` does not list, which never counted before, now counts while
-  its bound files keep the approved commit.
-- Legitimate flows this breaks (any commit touching `video.yaml` expires every
-  approval in force for the video):
-  - Advancing: after an approval, the agent writes `phase`/`state` in
-    `video.yaml`; the approval it advanced on, and every earlier one, expires
-    (test `test_advancing_the_phase_in_video_yaml_expires_earlier_approvals`).
-    `verify` then lists no approval for the finished phases.
-  - Submitting: an agent that commits `state: awaiting_approval` after the
-    deliverables moves the last bound commit; the owner must approve that
-    commit, not the earlier deliverables commit.
-  - Rework: after a rejection the agent sets `phase` back to `return_to`; the
-    approvals of phases before `return_to`, which the rejection kept, expire too.
-  - Listing the next phase's deliverables or `assets` in `video.yaml` expires the
-    current approvals the same way.
-  - Manual media verdicts come only from an in-force approval, so after the agent
-    edits `video.yaml` the phase's media checks are pending again in `check`.
-  - Editing an earlier phase's file read by a later check (for example
-    `script.md` after the storyboard approval) expires the later approval.
+  checks read changes, even when it is not listed in `deliverables` (for
+  example a storyboard approval when `script.md` changes, a script approval
+  when an unlisted `script.md` changes). A v3 storyboard approval still ignores
+  `storyboard.json` and `images/` unless they are listed (its checks never read
+  them).
+- Other behavior changes: an approval of a phase `video.yaml` does not list,
+  which never counted before, now counts while its fixed files keep the
+  approved commit; `verify` reports `problems` for every phase listed or
+  approved, in phase order (before: listed phases, in listing order); `check`
+  results may carry `problem` (tree collisions, S7).
+- Flows that now expire an approval: editing an earlier phase's file that a
+  later check reads (for example `script.md` after the storyboard approval, or
+  `storyboard.md` after the narration approval), any change under
+  `narration/` after the narration approval, and an unlisted `music.yaml`,
+  `post/final.mp4`, `thumbnail.png` or named thumbnail after the
+  post-production or marketing approval. Advancing, submitting, rework and
+  relisting in `video.yaml` expire nothing.
 
 ## Consequences
 
 - Existing channels keep their v3 checks; their approvals now also bind what
-  those checks read and `video.yaml` (above).
+  those checks read (above).
 - A channel moves to v4 by adding `contract: 4`, the two storyboard thresholds
   and `storyboard.json`. Adding `contract: 4` expires an in-force storyboard
   approval only if `storyboard.json` or `images/` changed after it was signed.

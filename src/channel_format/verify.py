@@ -255,9 +255,11 @@ def _deliverable_commits(
     """The last commit touching each phase's bound files; empty without Git.
 
     Each phase listed in `video.yaml` or `approved` binds `checks.bound_files`:
-    its listing, the fixed files its checks read and `video.yaml`, so an
-    unsigned listing never unbinds what the checks read (ADR-0005). On contract
-    4 (`_bound_contract`) the storyboard binds `storyboard.json` and `images/`.
+    its listing and the fixed files its checks read, so an unsigned listing
+    never unbinds what the checks read (ADR-0005); `video.yaml` is not bound,
+    so advancing the phase expires nothing. A phase with no bound file gets no
+    commit. On contract 4 (`_bound_contract`) the storyboard binds
+    `storyboard.json` and `images/`.
 
     The bound files follow the rule the checks read by (`files`): a symlink, a
     name variant or anything but regular files below a bound path leaves the
@@ -275,6 +277,9 @@ def _deliverable_commits(
     phases = {*video.deliverables, *approved}
     for phase in [p for p in PHASES if p in phases]:
         bound = bound_files(folder, video, phase, contract)
+        if not bound:
+            # `git log --` with no path would name HEAD: nothing is approved.
+            continue
         try:
             for name in bound:
                 check_bound(folder, name)
