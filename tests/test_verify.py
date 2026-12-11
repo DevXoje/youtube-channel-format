@@ -896,4 +896,4 @@ def test_contract_needs_a_regular_channel_yaml(tmp_path: Path) -> None:
     (tmp_path / "channel.yaml").symlink_to("real.yaml")
     repo = load_channel_repo(tmp_path)
     assert channel_contract(repo.channel) == 3
-    assert any("regular channel.yaml" in i.reason for i in repo.issues)
+    assert any(i.reason == "channel.yaml is a symlink" for i in repo.issues)

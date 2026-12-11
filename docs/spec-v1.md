@@ -69,6 +69,10 @@ media_checks: manual       # manual | tool (ADR-0003)
   number is reported as `unsupported format version: <n>` and nothing else in the repo
   is read: the reader never guesses how another version is laid out.
 - `brand` and threshold names are `snake_case`.
+- `channel.yaml` must be a regular file with exactly that name (see
+  [Exact, regular files](#exact-regular-files)): a symlink or a variant such as
+  `Channel.yaml` is reported (`channel.yaml is a symlink`,
+  `channel.yaml does not match the file name Channel.yaml`) and not read.
 - `thresholds` keys must be phase IDs (below). Values are scalars: number, string or
   boolean. Which thresholds exist and what they mean is defined by the phase contract;
   missing values have no default here.
@@ -106,7 +110,24 @@ assets:                    # asset library IDs used by this video
   `rejected`.
 - Deliverables are relative paths inside the video folder. Absolute paths, `..`,
   backslashes and files that do not exist (including symlinks leading outside the
-  folder) are rejected.
+  folder) are rejected, and so is a deliverable that breaks the
+  [exact, regular file rule](#exact-regular-files) (for example
+  `deliverable script.md is a symlink`).
+
+### Exact, regular files
+
+Every file of a phase that the checks read or an approval binds (the
+deliverables of every phase, `storyboard.md`, `storyboard.json`, `images/*`) and
+`channel.yaml` must be a regular file whose path matches, byte for byte, the name
+the reader asks for, which is the name Git records: each part of the path must be
+a directory entry with exactly that name, so a case-insensitive file system never
+opens `Storyboard.md` for `storyboard.md`, and no part may be a symlink. A file
+that breaks the rule is refused with `<path> is a symlink`,
+`<path> does not match the file name <actual>` (a case or Unicode-form variant)
+or `<path> is not a regular file`. The reader, the checks and `verify` all use
+one helper (`channel_format.files`), so what is read and what is bound are
+always the same files; `verify` leaves a phase whose bound files break the rule
+with no approval in force and lists `<phase>: <problem>` in `problems`.
 - Assets are referenced only by library ID, never by path.
 - Unknown keys are rejected.
 
@@ -195,7 +216,8 @@ malformed deliverable fails the checks that read it.
   1 MiB. `panels_match` passes when the panels have the same IDs, blocks, order and
   assets as the scenes of `storyboard.md`. `panel_images` passes when every `image`
   is a PNG of at most 5 MiB inside the video folder; `storyboard.json`, `images/`
-  and the images must not be symlinks, so the approval binding sees every change.
+  and the images follow the [exact, regular file rule](#exact-regular-files), so
+  the approval binding sees every change.
   `duration_in_range` passes when the sum of `duration_s` is within
   `storyboard.min_duration_s`..`storyboard.max_duration_s`.
 
@@ -319,6 +341,8 @@ An approval is valid when a commit reachable from `HEAD`, signed with a pinned k
 record for the phase, and it is not expired: its `commit` equals the last commit
 touching the phase's deliverables, and no later rejection returned the video to this
 phase or an earlier one ([phase contract](phase-contract.md#approvals-and-rollback)).
+On a clone without `.git`, `verify` runs no Git command and lists no approval
+in force (`approvals: []`); `check` then has no signed verdicts.
 `channel_format.prompts.AGENT_RULES` holds the list above; a test keeps both equal.
 
 ## Prompts

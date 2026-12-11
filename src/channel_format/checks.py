@@ -137,7 +137,7 @@ class _Run:
         names = self.video.deliverables.get(self.phase, ())
         if not names:
             raise ToolError(f"no deliverables for {self.phase.value} in video.yaml")
-        return [self.folder / name for name in names]
+        return [formats.media_path(self.folder, name) for name in names]
 
     def single(self) -> Path:
         files = self.files()
@@ -235,8 +235,8 @@ class _Run:
         missing = [a for a in dict.fromkeys(assets) if not library.resolves(a)]
         return f"unresolved assets: {', '.join(missing)}" if missing else ""
 
-    def topic_key(self, folder: Path) -> tuple[str, str]:
-        data = formats.frontmatter(formats.read_text(folder, TOPIC), TOPIC)
+    def topic_key(self, folder: Path, name: str = TOPIC) -> tuple[str, str]:
+        data = formats.frontmatter(formats.read_text(folder, name), TOPIC)
         return (
             formats.normalize(str(data.get("topic") or "")),
             formats.normalize(str(data.get("angle") or "")),
@@ -260,7 +260,7 @@ class _Run:
                 if other.id == self.video.id:
                     continue
                 try:
-                    theirs = self.topic_key(self.folder.parent / other.id)
+                    theirs = self.topic_key(self.folder.parent, f"{other.id}/{TOPIC}")
                 except formats.FormatError:
                     continue
                 if theirs == own:
@@ -392,9 +392,9 @@ class _Run:
         if key == (Phase.POST_PRODUCTION, "audio_levels"):
             target = _number(values["target_lufs"])
             tolerance = _number(values["lufs_tolerance"])
-            path = self.folder / POST_VIDEO
-            if not path.is_file():
+            if not formats.exists(self.folder, POST_VIDEO):
                 raise formats.FormatError(f"missing {POST_VIDEO}")
+            path = self.folder / POST_VIDEO
             out = self.tools(
                 [
                     "ffmpeg",

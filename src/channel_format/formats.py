@@ -3,7 +3,8 @@
 Each reader takes the text (or bytes) of one deliverable and returns its
 parsed content, or raises `FormatError` with a short reason. Reading files
 from a video folder goes through `read_text`/`read_bytes`, which refuse paths
-that leave the folder.
+that leave the folder and, through `files.find_exact`, symlinks, name variants
+(case or Unicode form) and anything but a regular file.
 """
 
 import json
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from channel_format.files import FileRuleError, find_exact
 from channel_format.yaml_subset import YamlValue, parse_yaml
 
 __all__ = [
@@ -23,6 +25,7 @@ __all__ = [
     "FormatError",
     "Panel",
     "exists",
+    "media_path",
     "panels",
     "read_capped",
     "Scene",
@@ -59,22 +62,38 @@ class FormatError(ValueError):
     """A deliverable is missing or does not follow its format."""
 
 
-def _inside(folder: Path, name: str) -> Path:
-    path = (folder / name).resolve()
-    if not path.is_relative_to(folder.resolve()):
+def _locate(folder: Path, name: str) -> Path | None:
+    """The exact regular file `name` in `folder`, None when absent; paths
+    leaving the folder, symlinks and name variants raise."""
+    if not (folder / name).resolve().is_relative_to(folder.resolve()):
         raise FormatError(f"{name} is outside the video folder")
+    try:
+        return find_exact(folder, name)
+    except FileRuleError as error:
+        raise FormatError(str(error)) from error
+
+
+def _file(folder: Path, name: str) -> Path:
+    path = _locate(folder, name)
+    if path is None:
+        raise FormatError(f"missing {name}")
     return path
 
 
 def exists(folder: Path, name: str) -> bool:
-    """Whether `name` is a file inside `folder`; paths leaving it raise."""
-    return _inside(folder, name).is_file()
+    """Whether `name` is an exact regular file inside `folder`; paths leaving
+    it, symlinks and name variants raise."""
+    return _locate(folder, name) is not None
+
+
+def media_path(folder: Path, name: str) -> Path:
+    """The path an external tool reads for `name`, held to the same rule as
+    the readers; an absent file is left to the tool to report."""
+    return _locate(folder, name) or folder / name
 
 
 def read_bytes(folder: Path, name: str) -> bytes:
-    path = _inside(folder, name)
-    if not path.is_file():
-        raise FormatError(f"missing {name}")
+    path = _file(folder, name)
     try:
         return path.read_bytes()
     except OSError as error:
@@ -82,17 +101,8 @@ def read_bytes(folder: Path, name: str) -> bytes:
 
 
 def read_capped(folder: Path, name: str, limit: int) -> bytes:
-    """Like `read_bytes`, but refuses files larger than `limit` bytes and
-    symlinks anywhere below `folder`: approvals bind Git paths, so a symlink
-    would change content without touching them."""
-    path = _inside(folder, name)
-    current = folder
-    for part in Path(name).parts:
-        current = current / part
-        if current.is_symlink():
-            raise FormatError(f"{name} is a symlink")
-    if not path.is_file():
-        raise FormatError(f"missing {name}")
+    """Like `read_bytes`, but refuses files larger than `limit` bytes."""
+    path = _file(folder, name)
     too_big = FormatError(f"{name} is larger than {limit} bytes")
     try:
         if path.stat().st_size > limit:

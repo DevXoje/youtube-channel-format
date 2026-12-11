@@ -6,6 +6,8 @@ and, optionally, `approvals.yaml`. This module only checks the shape of the
 files; phase rules and checks belong to the phase contract.
 """
 
+import errno
+import os
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -22,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from channel_format.files import FileRuleError, find_exact
 from channel_format.ids import ID_PATTERN, PREFIX_MAX_LENGTH, PREFIX_PATTERN
 from channel_format.yaml_subset import YamlValue, parse_yaml
 
@@ -286,29 +289,21 @@ class ChannelRepo:
     issues: list[ReadIssue] = field(default_factory=lambda: [])
 
 
-def _regular_channel_file(root: Path) -> bool:
-    """`channel.yaml` is a regular file with exactly that name, not a symlink
-    or a case variant found by a case-insensitive file system."""
-    path = root / CHANNEL_FILE
-    try:
-        names = {entry.name for entry in root.iterdir()}
-    except OSError:
-        return False
-    return CHANNEL_FILE in names and path.is_file() and not path.is_symlink()
+def _channel_path(root: Path) -> Path:
+    """`channel.yaml` as a regular file with exactly that name: verify reads
+    `contract` from Git history at this exact path, so a symlink or a case
+    variant is refused (ADR-0005)."""
+    path = find_exact(root, CHANNEL_FILE)
+    if path is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+    return path
 
 
 def load_channel_repo(root: Path) -> ChannelRepo:
     """Read a local clone of a channel repo. Paths in issues are repo-relative."""
     repo = ChannelRepo()
     try:
-        repo.channel = _read_channel(root / CHANNEL_FILE)
-        if repo.channel.contract != 3 and not _regular_channel_file(root):
-            # verify reads `contract` from Git history at this exact path, so a
-            # symlink or a case variant must not opt in (ADR-0005).
-            repo.issues.append(
-                ReadIssue(CHANNEL_FILE, "contract needs a regular channel.yaml")
-            )
-            repo.channel = repo.channel.model_copy(update={"contract": 3})
+        repo.channel = _read_channel(_channel_path(root))
     except UnsupportedFormatError as error:
         # Another format may lay videos out differently: read nothing more.
         repo.issues.append(ReadIssue(CHANNEL_FILE, describe(error)))
@@ -391,11 +386,18 @@ def _load_video(folder: Path, where: str, repo: ChannelRepo) -> None:
 
 
 def _check_deliverables(folder: Path, video: _VideoFile) -> None:
+    """Every listed deliverable is an exact, regular file inside the folder,
+    the same rule the checks read by and verify binds by (`files`)."""
     real_folder = folder.resolve()
     for paths in video.deliverables.values():
         for name in paths:
-            path = (folder / name).resolve()
-            if not path.is_relative_to(real_folder) or not path.is_file():
+            if not (folder / name).resolve().is_relative_to(real_folder):
+                raise ValueError(f"deliverable not found: {name}")
+            try:
+                found = find_exact(folder, name)
+            except FileRuleError as error:
+                raise ValueError(f"deliverable {error}") from error
+            if found is None:
                 raise ValueError(f"deliverable not found: {name}")
 
 

@@ -47,7 +47,11 @@ These checks read the deliverable formats of contract v4
 in the video folder and run no external tool. A missing deliverable fails with
 `missing <file>`, a malformed one with its reason (for example
 `topic.md has no frontmatter`, `scene s1 has no assets line`), a path leaving the
-video folder with `<path> is outside the video folder`.
+video folder with `<path> is outside the video folder`. Every file read (and every
+file handed to `ffprobe`/`ffmpeg`) must be a regular file with exactly its name
+([spec-v1.md](spec-v1.md#exact-regular-files)): otherwise the check fails with
+`<path> is a symlink`, `<path> does not match the file name <actual>` or
+`<path> is not a regular file`.
 
 | Phase | Check | Reads | Fails with |
 |---|---|---|---|

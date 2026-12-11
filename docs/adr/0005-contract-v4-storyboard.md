@@ -38,9 +38,9 @@ contract: 4   # optional; 3 or 4; absent means 3
   that drops `contract` cannot shrink what an approval binds. Opting out of v4
   does not relax the binding.
   `contract` counts only in a regular file named exactly `channel.yaml`: a
-  symlink or a case variant (found by a case-insensitive file system) keeps the
-  channel on 3 with a read issue, so the checks and the history scan always read
-  the same blob. On a v3 channel it binds only what `video.yaml` lists, as
+  symlink or a case variant (found by a case-insensitive file system) is
+  refused with a read issue and the channel is not read (so it stays on 3),
+  and the checks and the history scan always read the same blob. On a v3 channel it binds only what `video.yaml` lists, as
   before.
 - `CONTRACT_VERSION` is 4 and `phase-contract.v4.json` describes every check with
   its `since`; `phase-contract.v3.json` stays for reference. Other values of
@@ -60,10 +60,29 @@ contract: 4   # optional; 3 or 4; absent means 3
 - JSON: duplicate keys, `NaN`/`Infinity`, deep nesting and integers out of float
   range are format errors, never crashes.
 - Paths: a panel `id` is 1-64 characters of `[A-Za-z0-9_-]` and `image` must be
-  exactly `images/<id>.png`, so no traversal reaches the file system. Reads of
-  `storyboard.json` and panel images refuse any symlink below the video folder:
-  the approval binds Git paths, and a symlink to an unbound file would let the
-  content change without expiring it.
+  exactly `images/<id>.png`, so no traversal reaches the file system.
+- Exact, regular files (general rule, owner decision on #32): every file of a
+  phase read for checks or bound by an approval (the deliverables of every
+  phase, `storyboard.md`, `storyboard.json`, `images/*`) and `channel.yaml` must
+  be a regular file whose name matches byte for byte the name Git records, with
+  no symlink on the way. The approval binds Git paths, compared exactly; a
+  case-insensitive file system (macOS) would let the checks read
+  `Images/s1.png` or `Storyboard.md` while the binding watched `images/` and
+  `storyboard.md`, and a symlink to an unbound file would let the content
+  change without expiring the approval. One shared helper,
+  `channel_format.files`, decides it: it walks each part of the path, requires a
+  directory entry with exactly that name (a case or Unicode-form variant is
+  `<path> does not match the file name <actual>`), refuses a symlink at any part
+  (`<path> is a symlink`) and anything but a regular file. The format readers
+  (`formats`), the checks (including paths handed to `ffprobe`/`ffmpeg` and the
+  other videos' `topic.md`), the repo reader (`channel.yaml`, listed
+  deliverables) and `verify` use it, so what is read and what is bound are the
+  same files. `verify` checks every bound path (including the whole `images/`
+  tree) before reading its history: a phase that breaks the rule gets no commit,
+  so no approval of it is in force, and the reason is in `problems`. Bound paths
+  reach Git as `:(literal)` pathspecs.
+- Without `.git`, `verify` runs no Git command (the guard comes before the
+  contract history scan) and behaves as before v4: no approval in force.
 
 ## Consequences
 

@@ -24,6 +24,7 @@ from typing import Final
 from pydantic import TypeAdapter
 
 from channel_format.contract import channel_contract
+from channel_format.files import FileRuleError, check_bound
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
     VIDEOS_DIR,
@@ -239,15 +240,31 @@ def _bound_contract(clone: Path, repo: ChannelRepo) -> int:
     return max((_contract_at(clone, c) for c in commits), default=3)
 
 
-def _deliverable_commits(clone: Path, video: Video, contract: int) -> dict[Phase, str]:
-    """The last commit touching each phase's deliverables; empty without Git."""
+def _deliverable_commits(
+    clone: Path, repo: ChannelRepo, video: Video, problems: list[str]
+) -> dict[Phase, str]:
+    """The last commit touching each phase's deliverables; empty without Git.
+
+    The bound files follow the rule the checks read by (`files`): a symlink, a
+    name variant or anything but regular files below a bound path leaves the
+    phase without a commit, so no approval of it is in force.
+    """
     if not (clone / ".git").exists():
         return {}
+    contract = _bound_contract(clone, repo)
+    folder = clone / VIDEOS_DIR / video.id
     commits: dict[Phase, str] = {}
     for phase, names in video.deliverables.items():
         extra = phase is Phase.STORYBOARD and contract >= 4
-        bound = [*names, *STORYBOARD_BOUND] if extra else names
-        paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in dict.fromkeys(bound)]
+        bound = list(dict.fromkeys([*names, *STORYBOARD_BOUND] if extra else names))
+        try:
+            for name in bound:
+                check_bound(folder, name)
+        except FileRuleError as error:
+            problems.append(f"{phase.value}: {error}")
+            continue
+        # Literal pathspecs: a bound name is a path, never a pattern.
+        paths = [f":(literal){VIDEOS_DIR}/{video.id}/{name}" for name in bound]
         commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
         if commit.strip():
             commits[phase] = commit.strip()
@@ -292,7 +309,7 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
         )
     verdict.in_force = active_approvals(
         split.records,
-        _deliverable_commits(clone, video, _bound_contract(clone, repo)),
+        _deliverable_commits(clone, repo, video, verdict.problems),
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed
