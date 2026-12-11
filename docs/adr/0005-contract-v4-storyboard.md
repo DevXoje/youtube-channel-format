@@ -81,6 +81,21 @@ contract: 4   # optional; 3 or 4; absent means 3
   tree) before reading its history: a phase that breaks the rule gets no commit,
   so no approval of it is in force, and the reason is in `problems`. Bound paths
   reach Git as `:(literal)` pathspecs.
+- Folding Git tree entries (owner decision on #32, S5): the disk shows one
+  directory entry for two tree entries that fold to one name, so a commit made
+  with `git update-index --cacheinfo` (on any file system) could add
+  `videoſ/<id>/storyboard.md`, `videos/why-primeſ-matter/storyboard.json` or
+  `videos/<id>/imageſ/s1.png`; a case-insensitive checkout then shows its
+  content under the exactly named bound path while the case-sensitive
+  pathspecs watch only the original. `verify` reads `git ls-tree -r HEAD` once
+  and `files.tree_collisions` compares every entry, part by part from the repo
+  root, against each bound path and its folders after casefolding and Unicode
+  normalization: any entry other than exactly that path leaves the phase with
+  no commit (`<phase>: tree entry <entry> collides with <path>`). Names that are
+  not UTF-8 are decoded with `surrogateescape`, so they never fold onto a bound
+  path and never crash `verify`. `check` stays a working-tree reader: it never
+  makes an approval count, and a collision already keeps the approval out of
+  force.
 - Without `.git`, `verify` runs no Git command (the guard comes before the
   contract history scan) and behaves as before v4: no approval in force.
 

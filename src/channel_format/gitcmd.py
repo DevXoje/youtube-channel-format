@@ -45,8 +45,12 @@ def run_git(
     *args: str,
     config: Sequence[str] = (),
     timeout: float = TIMEOUT_SECONDS,
+    errors: str = "strict",
 ) -> GitRun:
-    """Run git in `repo`; never raises for a non-zero exit, only for no process."""
+    """Run git in `repo`; never raises for a non-zero exit, only for no process.
+
+    `errors` decodes the output (`surrogateescape` keeps file names that are
+    not UTF-8 instead of failing)."""
     command = [
         "git",
         *("-c", f"safe.directory={repo}"),
@@ -61,6 +65,7 @@ def run_git(
             env=base_env(),
             capture_output=True,
             text=True,
+            errors=errors,
             timeout=timeout,
             check=False,
         )
@@ -73,9 +78,9 @@ def _last_line(text: str) -> str:
     return (text.strip().splitlines()[-1:] or ["no output"])[0]
 
 
-def git_output(repo: Path, *args: str) -> str:
+def git_output(repo: Path, *args: str, errors: str = "strict") -> str:
     """Read-only git that must succeed; its stdout."""
-    done = run_git(repo, *args)
+    done = run_git(repo, *args, errors=errors)
     if done.returncode != 0:
         raise GitError(f"git {args[0]} failed: {_last_line(done.stderr)}")
     return done.stdout

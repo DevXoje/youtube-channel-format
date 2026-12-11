@@ -128,6 +128,17 @@ or `<path> is not a regular file`. The reader, the checks and `verify` all use
 one helper (`channel_format.files`), so what is read and what is bound are
 always the same files; `verify` leaves a phase whose bound files break the rule
 with no approval in force and lists `<phase>: <problem>` in `problems`.
+The disk alone cannot show every variant: on a case-insensitive file system two
+Git tree entries that fold to one name (`images/` and `imageſ/`; `ſ` casefolds
+to `s`) share one directory entry, holding the content of either. `verify`
+therefore also reads the Git tree at `HEAD` from the repo root and, part by
+part, folds (case and Unicode form) every entry against each bound path and its
+folders (`videos`, `videos/<id>`, ...): an entry other than exactly that path,
+such as `videoſ/<id>/script.md` or `videos/<id>/imageſ/s1.png`, leaves the
+phase with no approval in force with `<phase>: tree entry <entry> collides with
+<path>`. A folding video folder is a folder of every phase's bound paths, so it
+affects every phase. `check` reads the working tree only; the binding decides
+whether an approval counts.
 - Assets are referenced only by library ID, never by path.
 - Unknown keys are rejected.
 

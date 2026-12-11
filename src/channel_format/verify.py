@@ -24,7 +24,7 @@ from typing import Final
 from pydantic import TypeAdapter
 
 from channel_format.contract import channel_contract
-from channel_format.files import FileRuleError, check_bound
+from channel_format.files import FileRuleError, check_bound, tree_collisions
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
     VIDEOS_DIR,
@@ -247,12 +247,19 @@ def _deliverable_commits(
 
     The bound files follow the rule the checks read by (`files`): a symlink, a
     name variant or anything but regular files below a bound path leaves the
-    phase without a commit, so no approval of it is in force.
+    phase without a commit, so no approval of it is in force. So does an entry
+    of the Git tree at HEAD that folds onto a bound path or one of its folders
+    (such as `videoſ/<id>/script.md`): a case-insensitive checkout would show
+    its content under the bound name while the binding watches another path.
     """
     if not (clone / ".git").exists():
         return {}
     contract = _bound_contract(clone, repo)
     folder = clone / VIDEOS_DIR / video.id
+    tree = git_output(
+        clone, "ls-tree", "-r", "--name-only", "-z", "HEAD", errors="surrogateescape"
+    )
+    entries = [path for path in tree.split("\0") if path]
     commits: dict[Phase, str] = {}
     for phase, names in video.deliverables.items():
         extra = phase is Phase.STORYBOARD and contract >= 4
@@ -263,8 +270,13 @@ def _deliverable_commits(
         except FileRuleError as error:
             problems.append(f"{phase.value}: {error}")
             continue
+        bound_paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in bound]
+        collisions = tree_collisions(entries, bound_paths)
+        if collisions:
+            problems.extend(f"{phase.value}: {found}" for found in collisions)
+            continue
         # Literal pathspecs: a bound name is a path, never a pattern.
-        paths = [f":(literal){VIDEOS_DIR}/{video.id}/{name}" for name in bound]
+        paths = [f":(literal){path}" for path in bound_paths]
         commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
         if commit.strip():
             commits[phase] = commit.strip()

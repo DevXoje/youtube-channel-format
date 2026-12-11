@@ -6,6 +6,7 @@ refused with a clear problem, never read through.
 """
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -255,6 +256,7 @@ def test_listed_deliverable_must_match_the_unicode_form(repo: Path) -> None:
 
 class World:
     def __init__(self, tmp_path: Path) -> None:
+        self.scratch = tmp_path
         self.clone = tmp_path / "math-shorts"
         shutil.copytree(FIXTURES / "channel-repo", self.clone)
         for approvals in self.clone.glob("videos/*/approvals.yaml"):
@@ -302,6 +304,15 @@ class World:
         path.write_bytes(path.read_bytes() + b"\n")
         git(self.clone, "add", "-A")
         git(self.clone, "commit", "-qm", "agent edits")
+
+    def inject(self, path: str, data: bytes) -> None:
+        """Commit a tree entry at `path` without touching the disk, as an agent
+        can on any file system (`git update-index --cacheinfo`)."""
+        blob = self.scratch / "injected"
+        blob.write_bytes(data)
+        sha = git(self.clone, "hash-object", "-w", str(blob)).strip()
+        git(self.clone, "update-index", "--add", "--cacheinfo", f"100644,{sha},{path}")
+        git(self.clone, "commit", "-qm", "agent adds a tree entry")
 
     def check(self, phase: str, capsys: pytest.CaptureFixture[str]) -> dict[str, str]:
         capsys.readouterr()
@@ -423,6 +434,86 @@ def test_exact_storyboard_approval_still_counts(world: World) -> None:
         Phase.STORYBOARD
         not in verify_approvals(world.clone, VIDEO, world.pins).in_force
     )
+
+
+# Verify: a Git tree entry that folds onto a bound path never keeps an approval.
+
+LONG_S = "\u017f"
+"""`ſ`: casefolds to `s`, so `imageſ` and `images` are one name on macOS."""
+EARLIER = ["topic_selection", "research", "script", "script_review"]
+"""Phases of the fixture video; a folding video folder is a folder of all of them."""
+
+
+@pytest.mark.parametrize(
+    ("entry", "target", "phases"),
+    [
+        (
+            f"videos/{VIDEO}/image{LONG_S}/s1.png",
+            f"videos/{VIDEO}/images/s1.png",
+            ["storyboard"],
+        ),
+        (
+            f"videos/why-prime{LONG_S}-matter/storyboard.json",
+            f"videos/{VIDEO}/storyboard.json",
+            [*EARLIER, "storyboard"],
+        ),
+        (
+            f"video{LONG_S}/{VIDEO}/storyboard.md",
+            f"videos/{VIDEO}/storyboard.md",
+            [*EARLIER, "storyboard"],
+        ),
+    ],
+)
+def test_a_tree_entry_folding_onto_the_storyboard_expires_its_approval(
+    world: World, entry: str, target: str, phases: list[str]
+) -> None:
+    world.contract_4()
+    write(world.folder, dict(STORYBOARD_FILES))
+    world.list_deliverables("storyboard", ["storyboard.md"])
+    world.approve("storyboard")
+    world.inject(entry, b"injected\n")
+    verdict = verify_approvals(world.clone, VIDEO, world.pins)
+    assert Phase.STORYBOARD not in verdict.in_force
+    assert verdict.problems == [
+        f"{phase}: tree entry {entry} collides with {target}" for phase in phases
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry", "phases"),
+    [
+        (f"videos/{VIDEO}/{LONG_S}cript.md", ["script"]),
+        (f"videos/why-prime{LONG_S}-matter/script.md", EARLIER),
+        (f"video{LONG_S}/{VIDEO}/script.md", EARLIER),
+    ],
+)
+def test_a_tree_entry_folding_onto_the_script_expires_its_approval(
+    world: World, entry: str, phases: list[str]
+) -> None:
+    world.approve("script")
+    assert Phase.SCRIPT in verify_approvals(world.clone, VIDEO, world.pins).in_force
+    world.inject(entry, b"# Injected script\n")
+    verdict = verify_approvals(world.clone, VIDEO, world.pins)
+    assert Phase.SCRIPT not in verdict.in_force
+    assert verdict.problems == [
+        f"{phase}: tree entry {entry} collides with videos/{VIDEO}/script.md"
+        for phase in phases
+    ]
+
+
+def test_a_tree_entry_that_folds_onto_no_bound_path_keeps_the_approval(
+    world: World,
+) -> None:
+    world.contract_4()
+    write(world.folder, dict(STORYBOARD_FILES))
+    world.list_deliverables("storyboard", ["storyboard.md"])
+    world.approve("storyboard")
+    world.inject(f"videos/{VIDEO}/notes-{LONG_S}.md", b"notes\n")
+    world.inject(f"videos/{VIDEO}/images-old/s1.png", b"old\n")
+    world.inject(os.fsdecode(f"videos/{VIDEO}/".encode() + b"not-utf8-\xff.md"), b"x")
+    verdict = verify_approvals(world.clone, VIDEO, world.pins)
+    assert Phase.STORYBOARD in verdict.in_force
+    assert verdict.problems == []
 
 
 # Without .git, verify and check behave as before (no git command runs).

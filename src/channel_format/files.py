@@ -8,14 +8,20 @@ and `channel.yaml` is therefore opened only through `find_exact`: each part of
 the relative path must be a directory entry with exactly that name (the name
 the file system stores, which is the name Git records), no part may be a
 symlink and the file must be a regular file (ADR-0005).
+
+The disk only shows what the checkout left: on a case-insensitive file system
+two Git tree entries that fold to one name (`images/` and `imageſ/`) share one
+directory entry. `tree_collisions` therefore compares the Git tree itself: no
+entry other than a bound path or one of its folders may fold onto it.
 """
 
 import os
 import stat
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
-__all__ = ["FileRuleError", "check_bound", "find_exact"]
+__all__ = ["FileRuleError", "check_bound", "find_exact", "tree_collisions"]
 
 
 class FileRuleError(ValueError):
@@ -104,3 +110,31 @@ def check_bound(root: Path, rel: str) -> None:
         raise FileRuleError(f"unreadable {rel}") from error
     for child in children:
         check_bound(root, f"{rel}/{child}")
+
+
+def tree_collisions(tree: Iterable[str], bound: Iterable[str]) -> list[str]:
+    """Problems for each Git tree file path (relative to the repo root) that,
+    part by part from the root, folds (case and Unicode form) onto a bound path
+    or one of its folders without being exactly it. Paths below a bound folder
+    are bound too, so only the parts down to the bound path are compared."""
+    exact: dict[str, set[str]] = {}
+    for rel in bound:
+        parts = _parts(rel)
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            exact.setdefault(_key(prefix), set()).add(prefix)
+    problems: list[str] = []
+    for path in sorted(set(tree)):
+        parts = path.split("/")
+        folded: list[tuple[str, set[str]]] = []
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            names = exact.get(_key(prefix))
+            if names is None:
+                break
+            folded.append((prefix, names))
+        if any(prefix not in names for prefix, names in folded):
+            landing = min(folded[-1][1])
+            target = "/".join([landing, *parts[len(folded) :]])
+            problems.append(f"tree entry {path} collides with {target}")
+    return problems
