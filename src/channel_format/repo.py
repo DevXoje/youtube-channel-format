@@ -153,6 +153,10 @@ def _inside_folder(value: str) -> str:
 type _DeliverablePath = Annotated[str, AfterValidator(_inside_folder)]
 
 
+ContractVersion = Literal[3, 4]
+"""Phase contract versions a channel can declare in `channel.yaml` (ADR-0005)."""
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -172,7 +176,7 @@ class Channel(_Strict):
     brand: dict[_Name, AssetId] = {}
     thresholds: dict[Phase, dict[_Name, ThresholdValue]] = {}
     media_checks: MediaMode | None = None
-    contract: Literal[3, 4] = 3
+    contract: ContractVersion = 3
     """Phase contract the channel opts in to; absent means 3 (ADR-0005)."""
 
 

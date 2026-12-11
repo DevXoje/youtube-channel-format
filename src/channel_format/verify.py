@@ -21,12 +21,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from pydantic import TypeAdapter
+
 from channel_format.contract import channel_contract
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
     VIDEOS_DIR,
     Approval,
     ChannelRepo,
+    ContractVersion,
     Decision,
     Phase,
     Video,
@@ -209,25 +212,31 @@ STORYBOARD_BOUND: Final = ("storyboard.md", "storyboard.json", "images")
 or not; `images` is a directory, so a new, changed or deleted panel image expires it."""
 
 
+_CONTRACT: Final = TypeAdapter(ContractVersion)
+
+
 def _contract_at(clone: Path, commit: str) -> int:
-    """`contract` of `channel.yaml` at `commit`; 3 when absent or unreadable."""
+    """`contract` of `channel.yaml` at `commit`, judged like `Channel` does;
+    3 when absent, invalid or unreadable."""
     try:
         text = git_output(clone, "show", f"{commit}:channel.yaml")
-        value = parse_yaml(text).get("contract")
+        value = parse_yaml(text).get("contract", 3)
+        return int(_CONTRACT.validate_python(value))
     except (GitError, ValueError):
         return 3
-    return 4 if type(value) is int and value == 4 else 3
 
 
-def _bound_contract(clone: Path, repo: ChannelRepo, records: Iterable[Approval]) -> int:
-    """The highest contract among HEAD and the commits the storyboard approvals
-    name: `channel.yaml` is unsigned, so a later downgrade must not shrink what
-    a v4 approval binds."""
-    versions = [channel_contract(repo.channel)]
-    versions += [
-        _contract_at(clone, r.commit) for r in records if r.phase is Phase.STORYBOARD
-    ]
-    return max(versions)
+def _bound_contract(clone: Path, repo: ChannelRepo) -> int:
+    """4 when `channel.yaml` declares contract 4 at HEAD or at any earlier
+    commit. `channel.yaml` is unsigned, so once a channel opted in to v4 an
+    agent dropping `contract` must not shrink what an approval binds (ADR-0005)."""
+    if channel_contract(repo.channel) >= 4:
+        return 4
+    history = git_output(
+        clone, "log", "--full-history", "--format=%H", "HEAD", "--", "channel.yaml"
+    )
+    commits = history.split()
+    return max((_contract_at(clone, c) for c in commits), default=3)
 
 
 def _deliverable_commits(clone: Path, video: Video, contract: int) -> dict[Phase, str]:
@@ -283,7 +292,7 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
         )
     verdict.in_force = active_approvals(
         split.records,
-        _deliverable_commits(clone, video, _bound_contract(clone, repo, split.records)),
+        _deliverable_commits(clone, video, _bound_contract(clone, repo)),
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed

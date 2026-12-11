@@ -789,3 +789,55 @@ def test_downgrading_contract_does_not_keep_a_v4_storyboard_approval(
     git(world.clone, "commit", "-qm", "agent edits image")
     pins = [fingerprint_of(world.approver)]
     assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def _set_contract(world: World, line: str | None, message: str) -> None:
+    yaml_path = world.clone / "channel.yaml"
+    kept = [
+        row
+        for row in yaml_path.read_text().splitlines()
+        if not row.startswith("contract:")
+    ]
+    if line is not None:
+        kept.insert(kept.index("format: 1") + 1, line)
+    yaml_path.write_text("\n".join(kept) + "\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", message)
+
+
+def _edit_image(world: World) -> None:
+    (world.clone / "videos" / VIDEO / "images" / "s1.png").write_bytes(b"\x89PNG two")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits image")
+
+
+def test_downgrade_keeps_binding_when_storyboard_commit_predates_opt_in(
+    world: World,
+) -> None:
+    commit = _storyboard_world(world, contract=None)
+    _set_contract(world, "contract: 4", "opt in to v4")
+    pins = [fingerprint_of(world.approver)]
+    verdict = verify_approvals(world.clone, VIDEO, pins)
+    assert verdict.in_force[Phase.STORYBOARD].commit == commit
+    _set_contract(world, None, "back to v3")
+    _edit_image(world)
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_downgrade_inside_the_approved_commit_keeps_binding(world: World) -> None:
+    _storyboard_world(world)
+    _set_contract(world, None, "drop")
+    _set_contract(world, "contract: 4", "re-add")
+    _set_contract(world, None, "drop again")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_downgrade_keeps_binding_for_a_float_contract(world: World) -> None:
+    _set_contract(world, "contract: 4.0", "opt in as float")
+    _storyboard_world(world, contract=None)
+    _set_contract(world, None, "back to v3")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
