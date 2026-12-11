@@ -20,6 +20,7 @@ Phase rules, checks, gates and transitions are the
     └── <video-id>/
         ├── video.yaml
         ├── approvals.yaml      # optional; written only by the client (life-os)
+        ├── images/             # storyboard panel images, <scene-id>.png
         └── <deliverables>      # topic.md, research.md, script.md, ...
 ```
 
@@ -108,7 +109,7 @@ assets:                    # asset library IDs used by this video
 - Assets are referenced only by library ID, never by path.
 - Unknown keys are rejected.
 
-## Deliverable formats (phase contract v3)
+## Deliverable formats (phase contract v4)
 
 Each phase writes its deliverables in the video folder with these names and formats;
 the phase checks read them ([phase-checks.md](phase-checks.md)). A missing or
@@ -120,7 +121,7 @@ malformed deliverable fails the checks that read it.
 | `research` | `research.md` |
 | `script` | `script.md` |
 | `script_review` | `review.md` |
-| `storyboard` | `storyboard.md` |
+| `storyboard` | `storyboard.md`, `storyboard.json`, `images/<scene-id>.png` (optional) |
 | `media` | assets in the library, named by the storyboard scenes and `video.yaml` |
 | `narration` | `narration/<scene-id>.(wav\|mp3)`, one per storyboard scene |
 | `animation` | `renders/<scene-id>.mp4`, one per scene |
@@ -178,6 +179,29 @@ malformed deliverable fails the checks that read it.
   ## s1 (hook)
   assets: brand-logo-main, diagram-prime-sieve
   ```
+
+- `storyboard.json` (contract v4) holds the panels of `storyboard.md`, in video
+  order: `{"panels": [{...}]}`. Each panel has `id` (1-64 characters of
+  `[A-Za-z0-9_-]`), `block`, `narration` (strings), `duration_s` (a positive
+  number, required on every panel) and `assets` (list of asset IDs); optional
+  `shot`, `caption`, `notes` (strings), `transition` (`cut`, `fade` or `dissolve`)
+  and `image`, which must be exactly `images/<id>.png`. Unknown keys, duplicate
+  keys, duplicate panel IDs and `NaN`/`Infinity` are rejected; the file is at most
+  1 MiB. `panels_match` passes when the panels have the same IDs, blocks, order and
+  assets as the scenes of `storyboard.md`. `panel_images` passes when every `image`
+  is a PNG of at most 5 MiB inside the video folder (symlinks out of it fail).
+  `duration_in_range` passes when the sum of `duration_s` is within
+  `storyboard.min_duration_s`..`storyboard.max_duration_s`.
+
+  ```json
+  {"panels": [{"id": "s1", "block": "hook", "shot": "close-up",
+    "caption": "A sunflower head", "narration": "Count the spirals.",
+    "duration_s": 6.5, "transition": "cut", "image": "images/s1.png",
+    "assets": ["brand-logo-main"], "notes": ""}]}
+  ```
+
+  The storyboard approval binds `storyboard.md`, `storyboard.json` and every file
+  in `images/`, listed in `video.yaml` or not.
 
 - Narration: `scenes_covered` passes when every storyboard scene has a narration
   file. Duration and silences remain manual media checks. Animation:
@@ -280,6 +304,9 @@ Agents working on a channel repo follow these rules:
   reported by `channel-format verify`; a phase without a gate is approved when
   all its checks pass.
 - A missing threshold is a failing check, never a default.
+- When you apply the owner's drafts, declare each applied draft ID in the
+  commit message with one `Applied-Draft: <draft-id>` trailer per draft;
+  a draft you do not declare stays pending.
 
 An approval is valid when a commit reachable from `HEAD`, signed with a pinned key
 ([ADR-0002](adr/0002-agent-signature-trust.md)), introduced a `decision: approved`

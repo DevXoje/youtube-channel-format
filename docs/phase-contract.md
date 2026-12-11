@@ -6,7 +6,7 @@ and how a video moves between them. The data model of the channel repo is in
 [spec-v1.md](spec-v1.md), which also holds the agent rules and prompts.
 
 The contract is machine-readable:
-[`docs/contracts/phase-contract.v3.json`](contracts/phase-contract.v3.json), generated
+[`docs/contracts/phase-contract.v4.json`](contracts/phase-contract.v4.json), generated
 from `channel_format.contract.CONTRACT` (a test keeps both equal). Its `version` changes
 whenever phases, checks, thresholds or gates change; read it instead of hard-coding the
 table below.
@@ -17,7 +17,7 @@ the channel sets `media_checks: manual`. Use
 `channel_format.contract.gated(phase, channel)`.
 
 Version 3 (#15) defines the deliverable formats per phase
-([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v3)) and changes:
+([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v4)) and changes:
 
 - `animation.synced_to_narration` is a media check, so `animation` (8) is gated in
   manual mode, like `narration` (7) and `export` (9); `post_production` is always
@@ -28,8 +28,21 @@ Version 3 (#15) defines the deliverable formats per phase
   replace the fixed -50 dB silence floor and ±1 LU tolerance; in manual mode they
   guide the owner's verdict.
 
-Versions 1 and 2 stay in [`phase-contract.v1.json`](contracts/phase-contract.v1.json)
-and [`phase-contract.v2.json`](contracts/phase-contract.v2.json) for reference.
+Version 4 (#32, [ADR-0005](adr/0005-contract-v4-storyboard.md)) adds the
+storyboard panels ([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v4)):
+
+- New `storyboard` deliverables: `storyboard.json` (required) and
+  `images/<scene-id>.png` (optional per panel). `storyboard.md` stays unchanged.
+- New `storyboard` checks: `panels_match`, `panel_images` and `duration_in_range`,
+  with new thresholds `storyboard.min_duration_s` and `storyboard.max_duration_s`.
+- The storyboard approval binds `storyboard.md`, `storyboard.json` and every file
+  in `images/`: adding, changing or deleting any of them expires it.
+- Agents declare the owner's drafts they apply with `Applied-Draft:` commit
+  trailers ([agent rules](spec-v1.md#agent-rules)).
+
+Versions 1, 2 and 3 stay in [`phase-contract.v1.json`](contracts/phase-contract.v1.json),
+[`phase-contract.v2.json`](contracts/phase-contract.v2.json) and
+[`phase-contract.v3.json`](contracts/phase-contract.v3.json) for reference.
 
 ## Phases
 
@@ -39,7 +52,7 @@ and [`phase-contract.v2.json`](contracts/phase-contract.v2.json) for reference.
 | 2 | `research` | `research.md`: `## Sources`, `## Claims` | `min_sources` (`min_sources`), `claims_cited` | — |
 | 3 | `script` | `script.md`: `## <block>` headings | `duration_in_range` (`min_duration_s`, `max_duration_s`, `words_per_minute`), `follows_structure` (`structure`) | — |
 | 4 | `script_review` | `review.md`: `## Findings` | `no_blocking_findings` | Human |
-| 5 | `storyboard` | `storyboard.md`: `## <scene-id> (<block>)` plus `assets:` | `script_coverage`, `scene_assets` | Human |
+| 5 | `storyboard` | `storyboard.md`: `## <scene-id> (<block>)` plus `assets:`; `storyboard.json` panels; `images/<scene-id>.png` | `script_coverage`, `scene_assets`, `panels_match`, `panel_images`, `duration_in_range` | Human |
 | 6 | `media` | assets in the library | `assets_resolve` | — |
 | 7 | `narration` | `narration/<scene-id>.(wav\|mp3)` | `scenes_covered`, `duration_in_range` (`min_duration_s`, `max_duration_s`), `no_long_silences` (`max_silence_s`, `silence_threshold_db`) | Human when manual |
 | 8 | `animation` | `renders/<scene-id>.mp4` | `synced_to_narration` (`max_sync_offset_ms`) | Human when manual |
