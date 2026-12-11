@@ -5,7 +5,7 @@ Versioning follows SemVer and is automated with
 
 ## How it works
 
-- Workflow: `.github/workflows/release-please.yml`, runs on every push to `main`.
+- Workflow: `.github/workflows/release-please.yml`, runs on every push to `main` and opens the release PR against `main` (`target-branch: main`, because `develop` is the default branch).
   The action is pinned to the commit SHA of `v5.0.2`; permissions are scoped to the job
   (`contents`, `issues`, `pull-requests`: write) and only the built-in `GITHUB_TOKEN` is used.
 - Config: `release-please-config.json` (`release-type: python`,
