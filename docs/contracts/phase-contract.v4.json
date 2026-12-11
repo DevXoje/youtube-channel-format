@@ -1,0 +1,327 @@
+{
+  "version": 4,
+  "states": [
+    "pending",
+    "in_progress",
+    "checks_failing",
+    "awaiting_approval",
+    "approved",
+    "rejected"
+  ],
+  "phases": [
+    {
+      "order": 1,
+      "id": "topic_selection",
+      "deliverables": "topic.md: frontmatter topic, angle, audience",
+      "gated": true,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "required_fields",
+          "description": "topic, angle and audience are present",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "not_duplicate",
+          "description": "not a duplicate of an existing channel topic",
+          "thresholds": [],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "id": "research",
+      "deliverables": "research.md: ## Sources [S<n>] and ## Claims citing them",
+      "gated": false,
+      "gated_when_manual": false,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "min_sources",
+          "description": "at least N sources",
+          "thresholds": [
+            "min_sources"
+          ],
+          "media": false
+        },
+        {
+          "id": "claims_cited",
+          "description": "each claim cites a source",
+          "thresholds": [],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 3,
+      "id": "script",
+      "deliverables": "script.md: one ## heading per block",
+      "gated": false,
+      "gated_when_manual": false,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "duration_in_range",
+          "description": "estimated duration in range",
+          "thresholds": [
+            "min_duration_s",
+            "max_duration_s",
+            "words_per_minute"
+          ],
+          "media": false
+        },
+        {
+          "id": "follows_structure",
+          "description": "follows the channel structure",
+          "thresholds": [
+            "structure"
+          ],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 4,
+      "id": "script_review",
+      "deliverables": "review.md: ## Findings [blocking|major|minor]",
+      "gated": true,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "no_blocking_findings",
+          "description": "no open blocking findings",
+          "thresholds": [],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 5,
+      "id": "storyboard",
+      "deliverables": "storyboard.md: ## <scene-id> (<script block>) plus assets line; storyboard.json: panels; images/<scene-id>.png (optional)",
+      "gated": true,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "script_coverage",
+          "description": "every script block has a scene",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "scene_assets",
+          "description": "each scene lists its assets",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "panels_match",
+          "description": "storyboard.json has the scenes of storyboard.md",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "panel_images",
+          "description": "every panel image is a PNG of at most 5 MB",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "duration_in_range",
+          "description": "panel durations add up in range",
+          "thresholds": [
+            "min_duration_s",
+            "max_duration_s"
+          ],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 6,
+      "id": "media",
+      "deliverables": "assets in the library",
+      "gated": false,
+      "gated_when_manual": false,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "assets_resolve",
+          "description": "every storyboard asset resolves by ID",
+          "thresholds": [],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 7,
+      "id": "narration",
+      "deliverables": "narration/<scene-id>.(wav|mp3) per scene",
+      "gated": false,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "scenes_covered",
+          "description": "every scene has audio",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "duration_in_range",
+          "description": "total duration in range",
+          "thresholds": [
+            "min_duration_s",
+            "max_duration_s"
+          ],
+          "media": true
+        },
+        {
+          "id": "no_long_silences",
+          "description": "no silence longer than N",
+          "thresholds": [
+            "max_silence_s",
+            "silence_threshold_db"
+          ],
+          "media": true
+        }
+      ]
+    },
+    {
+      "order": 8,
+      "id": "animation",
+      "deliverables": "renders/<scene-id>.mp4 per scene",
+      "gated": false,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "synced_to_narration",
+          "description": "renders stay in sync with the narration",
+          "thresholds": [
+            "max_sync_offset_ms"
+          ],
+          "media": true
+        }
+      ]
+    },
+    {
+      "order": 9,
+      "id": "export",
+      "deliverables": "export/final.mp4",
+      "gated": false,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "resolution",
+          "description": "expected resolution",
+          "thresholds": [
+            "resolution"
+          ],
+          "media": true
+        },
+        {
+          "id": "codec",
+          "description": "expected codec",
+          "thresholds": [
+            "codec"
+          ],
+          "media": true
+        },
+        {
+          "id": "duration_in_range",
+          "description": "duration in range",
+          "thresholds": [
+            "min_duration_s",
+            "max_duration_s"
+          ],
+          "media": true
+        }
+      ]
+    },
+    {
+      "order": 10,
+      "id": "post_production",
+      "deliverables": "post/final.mp4 plus music.yaml",
+      "gated": true,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "music_licensed",
+          "description": "every music track has a license",
+          "thresholds": [],
+          "media": false
+        },
+        {
+          "id": "audio_levels",
+          "description": "loudness at the target",
+          "thresholds": [
+            "target_lufs",
+            "lufs_tolerance"
+          ],
+          "media": true
+        }
+      ]
+    },
+    {
+      "order": 11,
+      "id": "marketing",
+      "deliverables": "marketing.yaml (title, description, tags, thumbnail)",
+      "gated": true,
+      "gated_when_manual": true,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "length_limits",
+          "description": "title, description and tags within limits",
+          "thresholds": [
+            "max_title_chars",
+            "max_description_chars",
+            "max_tags"
+          ],
+          "media": false
+        },
+        {
+          "id": "valid_thumbnail",
+          "description": "thumbnail has the expected size",
+          "thresholds": [
+            "thumbnail"
+          ],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 12,
+      "id": "publication",
+      "deliverables": "publication.yaml (youtube_id, published_at)",
+      "gated": false,
+      "gated_when_manual": false,
+      "coming_soon": false,
+      "checks": [
+        {
+          "id": "video_id_recorded",
+          "description": "the YouTube video ID is recorded",
+          "thresholds": [],
+          "media": false
+        }
+      ]
+    },
+    {
+      "order": 13,
+      "id": "post_publication",
+      "deliverables": "metrics",
+      "gated": false,
+      "gated_when_manual": false,
+      "coming_soon": true,
+      "checks": []
+    }
+  ]
+}

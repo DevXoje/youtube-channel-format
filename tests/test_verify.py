@@ -681,3 +681,64 @@ def test_i11_broken_legacy_symlink_is_reported_as_ignored(world: World) -> None:
     assert verdict.problems == [
         f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
     ]
+
+
+def _storyboard_world(world: World) -> str:
+    """Adds a v4 storyboard to the video and returns the commit that wrote it."""
+    folder = world.clone / "videos" / VIDEO
+    (folder / "storyboard.md").write_text("## s1 (hook)\nassets: brand-logo-main\n")
+    (folder / "storyboard.json").write_text('{"panels": []}')
+    (folder / "images").mkdir()
+    (folder / "images" / "s1.png").write_bytes(b"\x89PNG one")
+    video_yaml = folder / "video.yaml"
+    video_yaml.write_text(
+        video_yaml.read_text().replace(
+            "assets:",
+            "  storyboard:\n    - storyboard.md\n    - storyboard.json\nassets:",
+        )
+    )
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "storyboard")
+    commit = git(world.clone, "rev-parse", "HEAD").strip()
+    (world.clone / APPROVALS).write_text(
+        "format: 1\nrecords:\n"
+        "  - phase: storyboard\n"
+        "    decision: approved\n"
+        "    approver: owner-sub\n"
+        f"    commit: {commit}\n"
+        '    at: "2026-12-02T10:00:00Z"\n'
+    )
+    git(world.clone, "add", "-A")
+    signed_commit(
+        world.clone,
+        world.approver,
+        "approve storyboard",
+        when="2026-12-02T10:00:00+00:00",
+    )
+    return commit
+
+
+@pytest.mark.parametrize(
+    "change", ["images/s1.png", "images/s2.png", "storyboard.json", "storyboard.md"]
+)
+def test_storyboard_approval_expires_when_any_bound_file_changes(
+    world: World, change: str
+) -> None:
+    _storyboard_world(world)
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
+    path = world.clone / "videos" / VIDEO / change
+    path.write_bytes(b"\x89PNG two" if change.endswith(".png") else b"changed\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits")
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_storyboard_approval_expires_when_a_panel_image_is_deleted(
+    world: World,
+) -> None:
+    _storyboard_world(world)
+    pins = [fingerprint_of(world.approver)]
+    git(world.clone, "rm", "-q", f"videos/{VIDEO}/images/s1.png")
+    git(world.clone, "commit", "-qm", "drop image")
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force

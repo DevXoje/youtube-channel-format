@@ -49,11 +49,15 @@ __all__ = [
     "thresholds",
 ]
 
-CONTRACT_VERSION: Final = 3
+CONTRACT_VERSION: Final = 4
 """2: a phase with media checks is gated when the channel runs them `manual`.
 3: deliverable formats per phase; `animation.synced_to_narration` is a media
 check; new thresholds `script.structure`, `script.words_per_minute`,
-`narration.silence_threshold_db` and `post_production.lufs_tolerance`."""
+`narration.silence_threshold_db` and `post_production.lufs_tolerance`.
+4: storyboard deliverables `storyboard.json` and `images/<scene-id>.png`; new
+storyboard checks `panels_match`, `panel_images` and `duration_in_range`
+(thresholds `storyboard.min_duration_s`/`max_duration_s`); the storyboard
+approval also binds `storyboard.json` and every file in `images/`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,10 +172,14 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     ),
     PhaseSpec(
         Phase.STORYBOARD,
-        "storyboard.md: ## <scene-id> (<script block>) plus assets line",
+        "storyboard.md: ## <scene-id> (<script block>) plus assets line; "
+        "storyboard.json: panels; images/<scene-id>.png (optional)",
         (
             _check("script_coverage", "every script block has a scene"),
             _check("scene_assets", "each scene lists its assets"),
+            _check("panels_match", "storyboard.json has the scenes of storyboard.md"),
+            _check("panel_images", "every panel image is a PNG of at most 5 MB"),
+            _check("duration_in_range", "panel durations add up in range", *_DURATION),
         ),
         gated=True,
     ),

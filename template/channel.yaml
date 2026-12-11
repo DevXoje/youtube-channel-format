@@ -11,6 +11,9 @@ thresholds:
     max_duration_s: 480
     words_per_minute: 150
     structure: [hook, body, outro]
+  storyboard:
+    min_duration_s: 240
+    max_duration_s: 480
   narration:
     min_duration_s: 240
     max_duration_s: 480

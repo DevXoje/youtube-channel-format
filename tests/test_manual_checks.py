@@ -153,10 +153,10 @@ def test_template_channel_selects_manual() -> None:
 # Contract
 
 
-def test_contract_version_is_3_and_marks_media_checks() -> None:
-    assert CONTRACT_VERSION == 3
+def test_contract_version_is_4_and_marks_media_checks() -> None:
+    assert CONTRACT_VERSION == 4
     document = contract_document()
-    assert document["version"] == 3
+    assert document["version"] == 4
     phases: dict[str, Any] = {
         p["id"]: p for p in cast(list[dict[str, Any]], document["phases"])
     }

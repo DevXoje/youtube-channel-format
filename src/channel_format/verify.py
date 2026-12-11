@@ -201,13 +201,19 @@ def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
     return None
 
 
+STORYBOARD_BOUND: Final = ("storyboard.md", "storyboard.json", "images")
+"""The storyboard approval binds these whether or not `video.yaml` lists them;
+`images` is a directory, so a new, changed or deleted panel image expires it."""
+
+
 def _deliverable_commits(clone: Path, video: Video) -> dict[Phase, str]:
     """The last commit touching each phase's deliverables; empty without Git."""
     if not (clone / ".git").exists():
         return {}
     commits: dict[Phase, str] = {}
     for phase, names in video.deliverables.items():
-        paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in names]
+        bound = [*names, *STORYBOARD_BOUND] if phase is Phase.STORYBOARD else names
+        paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in dict.fromkeys(bound)]
         commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
         if commit.strip():
             commits[phase] = commit.strip()

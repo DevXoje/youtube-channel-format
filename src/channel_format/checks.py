@@ -8,7 +8,7 @@ Media checks read the phase deliverables listed in `video.yaml` with external
 tools (`ffprobe`, `ffmpeg`) through a `Tools` callable; a tool that is not
 installed fails the check with `tool not found: <tool>`. Asset resolution asks an
 `AssetLibrary` (life-os provides the vault implementation). The other checks
-read the deliverable formats of contract v3 (`formats`); a missing or malformed
+read the deliverable formats of contract v4 (`formats`); a missing or malformed
 deliverable fails the check with its reason.
 
 Media checks run in the mode `channel.yaml` selects with `media_checks`
@@ -192,6 +192,42 @@ class _Run:
     def storyboard(self) -> list[formats.Scene]:
         return formats.scenes(formats.read_text(self.folder, "storyboard.md"))
 
+    def panels(self) -> list[formats.Panel]:
+        data = formats.read_capped(
+            self.folder, "storyboard.json", formats.MAX_STORYBOARD_JSON_BYTES
+        )
+        return formats.panels(data)
+
+    def panels_match(self) -> str:
+        scenes = self.storyboard()
+        found = self.panels()
+        if len(found) != len(scenes):
+            return (
+                f"storyboard.json has {len(found)} panels, "
+                f"storyboard.md has {len(scenes)} scenes"
+            )
+        for n, (p, s) in enumerate(zip(found, scenes, strict=True), start=1):
+            if (p.id, p.block) != (s.id, s.block):
+                return (
+                    f"panel {n} is {p.id} ({p.block}), "
+                    f"storyboard.md has {s.id} ({s.block})"
+                )
+            if p.assets != s.assets:
+                return (
+                    f"panel {p.id} assets {', '.join(p.assets)} differ from "
+                    f"storyboard.md: {', '.join(s.assets)}"
+                )
+        return ""
+
+    def panel_images(self) -> str:
+        for item in self.panels():
+            if item.image:
+                data = formats.read_capped(
+                    self.folder, item.image, formats.MAX_PANEL_IMAGE_BYTES
+                )
+                formats.png_size(data, item.image)
+        return ""
+
     def unresolved(self, assets: Iterable[str]) -> str:
         if self.library is None:
             return "no asset library provided"
@@ -281,6 +317,12 @@ class _Run:
             return ""
         if key == (Phase.STORYBOARD, "scene_assets"):
             return self.unresolved(a for s in self.storyboard() for a in s.assets)
+        if key == (Phase.STORYBOARD, "panels_match"):
+            return self.panels_match()
+        if key == (Phase.STORYBOARD, "panel_images"):
+            return self.panel_images()
+        if key == (Phase.STORYBOARD, "duration_in_range"):
+            return self.in_range(values, sum(p.duration_s for p in self.panels()))
         if key == (Phase.MEDIA, "assets_resolve"):
             named = [a for s in self.storyboard() for a in s.assets]
             return self.unresolved([*named, *self.video.assets])
