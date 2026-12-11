@@ -683,8 +683,15 @@ def test_i11_broken_legacy_symlink_is_reported_as_ignored(world: World) -> None:
     ]
 
 
-def _storyboard_world(world: World) -> str:
-    """Adds a v4 storyboard to the video and returns the commit that wrote it."""
+def _storyboard_world(world: World, contract: int | None = 4) -> str:
+    """Adds a storyboard to the video and returns the commit that wrote it."""
+    if contract is not None:
+        yaml_path = world.clone / "channel.yaml"
+        yaml_path.write_text(
+            yaml_path.read_text().replace(
+                "format: 1\n", f"format: 1\ncontract: {contract}\n", 1
+            )
+        )
     folder = world.clone / "videos" / VIDEO
     (folder / "storyboard.md").write_text("## s1 (hook)\nassets: brand-logo-main\n")
     (folder / "storyboard.json").write_text('{"panels": []}')
@@ -742,3 +749,23 @@ def test_storyboard_approval_expires_when_a_panel_image_is_deleted(
     git(world.clone, "rm", "-q", f"videos/{VIDEO}/images/s1.png")
     git(world.clone, "commit", "-qm", "drop image")
     assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+@pytest.mark.parametrize("contract", [None, 3])
+def test_v3_storyboard_approval_ignores_images_and_json(
+    world: World, contract: int | None
+) -> None:
+    _storyboard_world(world, contract)
+    folder = world.clone / "videos" / VIDEO
+    video_yaml = folder / "video.yaml"
+    video_yaml.write_text(video_yaml.read_text().replace("    - storyboard.json\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "list only storyboard.md")
+    pins = [fingerprint_of(world.approver)]
+    # re-approve at the new head of storyboard.md is not needed: video.yaml is not bound
+    assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
+    (folder / "images" / "s1.png").write_bytes(b"\x89PNG two")
+    (folder / "storyboard.json").write_text("changed\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits")
+    assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force

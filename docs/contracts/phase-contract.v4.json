@@ -21,13 +21,15 @@
           "id": "required_fields",
           "description": "topic, angle and audience are present",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "not_duplicate",
           "description": "not a duplicate of an existing channel topic",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },
@@ -45,13 +47,15 @@
           "thresholds": [
             "min_sources"
           ],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "claims_cited",
           "description": "each claim cites a source",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },
@@ -71,7 +75,8 @@
             "max_duration_s",
             "words_per_minute"
           ],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "follows_structure",
@@ -79,7 +84,8 @@
           "thresholds": [
             "structure"
           ],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },
@@ -95,7 +101,8 @@
           "id": "no_blocking_findings",
           "description": "no open blocking findings",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },
@@ -111,25 +118,29 @@
           "id": "script_coverage",
           "description": "every script block has a scene",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "scene_assets",
           "description": "each scene lists its assets",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "panels_match",
           "description": "storyboard.json has the scenes of storyboard.md",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 4
         },
         {
           "id": "panel_images",
           "description": "every panel image is a PNG of at most 5 MB",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 4
         },
         {
           "id": "duration_in_range",
@@ -138,7 +149,8 @@
             "min_duration_s",
             "max_duration_s"
           ],
-          "media": false
+          "media": false,
+          "since": 4
         }
       ]
     },
@@ -154,7 +166,8 @@
           "id": "assets_resolve",
           "description": "every storyboard asset resolves by ID",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },
@@ -170,7 +183,8 @@
           "id": "scenes_covered",
           "description": "every scene has audio",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "duration_in_range",
@@ -179,7 +193,8 @@
             "min_duration_s",
             "max_duration_s"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         },
         {
           "id": "no_long_silences",
@@ -188,7 +203,8 @@
             "max_silence_s",
             "silence_threshold_db"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         }
       ]
     },
@@ -206,7 +222,8 @@
           "thresholds": [
             "max_sync_offset_ms"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         }
       ]
     },
@@ -224,7 +241,8 @@
           "thresholds": [
             "resolution"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         },
         {
           "id": "codec",
@@ -232,7 +250,8 @@
           "thresholds": [
             "codec"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         },
         {
           "id": "duration_in_range",
@@ -241,7 +260,8 @@
             "min_duration_s",
             "max_duration_s"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         }
       ]
     },
@@ -257,7 +277,8 @@
           "id": "music_licensed",
           "description": "every music track has a license",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "audio_levels",
@@ -266,7 +287,8 @@
             "target_lufs",
             "lufs_tolerance"
           ],
-          "media": true
+          "media": true,
+          "since": 1
         }
       ]
     },
@@ -286,7 +308,8 @@
             "max_description_chars",
             "max_tags"
           ],
-          "media": false
+          "media": false,
+          "since": 1
         },
         {
           "id": "valid_thumbnail",
@@ -294,7 +317,8 @@
           "thresholds": [
             "thumbnail"
           ],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },
@@ -310,7 +334,8 @@
           "id": "video_id_recorded",
           "description": "the YouTube video ID is recorded",
           "thresholds": [],
-          "media": false
+          "media": false,
+          "since": 1
         }
       ]
     },

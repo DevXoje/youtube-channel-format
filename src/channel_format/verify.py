@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from channel_format.contract import channel_contract
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
     VIDEOS_DIR,
@@ -202,17 +203,18 @@ def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
 
 
 STORYBOARD_BOUND: Final = ("storyboard.md", "storyboard.json", "images")
-"""The storyboard approval binds these whether or not `video.yaml` lists them;
-`images` is a directory, so a new, changed or deleted panel image expires it."""
+"""On contract 4 the storyboard approval binds these, listed in `video.yaml`
+or not; `images` is a directory, so a new, changed or deleted panel image expires it."""
 
 
-def _deliverable_commits(clone: Path, video: Video) -> dict[Phase, str]:
+def _deliverable_commits(clone: Path, video: Video, contract: int) -> dict[Phase, str]:
     """The last commit touching each phase's deliverables; empty without Git."""
     if not (clone / ".git").exists():
         return {}
     commits: dict[Phase, str] = {}
     for phase, names in video.deliverables.items():
-        bound = [*names, *STORYBOARD_BOUND] if phase is Phase.STORYBOARD else names
+        extra = phase is Phase.STORYBOARD and contract >= 4
+        bound = [*names, *STORYBOARD_BOUND] if extra else names
         paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in dict.fromkeys(bound)]
         commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
         if commit.strip():
@@ -257,7 +259,8 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
             lambda commit: _signer_fingerprint(clone, commit, signers) in trusted,
         )
     verdict.in_force = active_approvals(
-        split.records, _deliverable_commits(clone, video)
+        split.records,
+        _deliverable_commits(clone, video, channel_contract(repo.channel)),
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed

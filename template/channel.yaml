@@ -1,5 +1,6 @@
 # Channel template: replace prefix, id and name, then tune the thresholds.
 format: 1
+contract: 4                 # phase contract; omit to stay on 3
 prefix: mychan
 id: my-channel
 name: My Channel

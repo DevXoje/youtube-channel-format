@@ -1,7 +1,8 @@
-# 0005. Phase contract v4: storyboard panels and how v3 and v4 coexist
+# 0005. Phase contract v4: storyboard panels, opt-in per channel
 
-Status: accepted (issue #32). Proposal: life-os
-`docs/product/storyboard-format-proposal.md` (issue DevXoje/life-os#151).
+Status: accepted (issue #32; owner chose option A: v4 is opt-in per channel).
+Proposal: life-os `docs/product/storyboard-format-proposal.md`
+(issue DevXoje/life-os#151).
 
 ## Context
 
@@ -9,31 +10,38 @@ Contract v4 adds `storyboard.json`, `images/<scene-id>.png`, three storyboard
 checks and an approval that also binds the panel images. Channel repos written
 under v3 have only `storyboard.md`.
 
-The library has one contract: `CONTRACT_VERSION` and `CONTRACT` describe the
-latest version. Older versions exist only as frozen snapshots in
-`docs/contracts/phase-contract.v<N>.json`. v2 and v3 shipped the same way, and
-neither `channel.yaml` nor `video.yaml` names a contract version.
+Until now the library had one contract: `CONTRACT_VERSION` and `CONTRACT`
+describe the latest version, older versions are frozen snapshots in
+`docs/contracts/phase-contract.v<N>.json`, and no repo file names a contract
+version. Applying v4 to every channel would make every existing storyboard fail
+its checks until the agent writes `storyboard.json`.
 
 ## Decision
 
-Keep that pattern. v4 replaces v3 in code; `phase-contract.v3.json` stays for
-reference. No per-repo contract selection is added.
+A channel opts in to v4 in `channel.yaml`:
 
-- `channel-format check` on a v3 storyboard reports `panels_match`,
-  `panel_images` and `duration_in_range` failing (`missing storyboard.json`, or
-  `missing threshold in channel.yaml: storyboard.min_duration_s`). The failure
-  names the fix: write `storyboard.json` and add the thresholds. Nothing else in
-  the repo becomes invalid; `load_channel_repo` and `verify` accept it unchanged.
-- `storyboard.md` stays and keeps feeding `script_coverage`, `scene_assets`,
-  `media.assets_resolve` and `narration.scenes_covered`. `storyboard.json` is
-  read only by the new checks, and `panels_match` keeps both files equal, so
-  downstream phases do not change.
-- The storyboard approval binds `storyboard.md`, `storyboard.json` and the
-  `images/` directory through a Git pathspec, whether or not `video.yaml` lists
-  them. Approvals of v3 storyboards stay in force until one of those paths
-  changes.
-- Readers that must show v3 repos (life-os) fall back to `storyboard.md` when
-  `storyboard.json` is absent; that is a client concern, not a format rule.
+```yaml
+contract: 4   # optional; 3 or 4; absent means 3
+```
+
+- Each `CheckSpec` has `since`, the first contract version that runs it.
+  `panels_match`, `panel_images` and `duration_in_range` of `storyboard` have
+  `since: 4`. `checks_for(phase, channel)` returns the checks for the channel's
+  version; `run_checks`, `evaluate`, `submit` and `approve` use it, so on a v3
+  channel those checks are not run, not required and a result for them is an
+  unknown check.
+- On a v4 channel the storyboard approval binds `storyboard.md`,
+  `storyboard.json` and the `images/` directory through a Git pathspec, listed in
+  `video.yaml` or not. On a v3 channel it binds only what `video.yaml` lists, as
+  before.
+- `CONTRACT_VERSION` is 4 and `phase-contract.v4.json` describes every check with
+  its `since`; `phase-contract.v3.json` stays for reference. Other values of
+  `contract` (1, 2, 5...) are rejected when reading `channel.yaml`: no other
+  contract changes behavior per channel.
+- `storyboard.md` stays on both versions and keeps feeding `script_coverage`,
+  `scene_assets`, `media.assets_resolve` and `narration.scenes_covered`;
+  `panels_match` keeps `storyboard.json` equal to it on v4.
+- The channel template declares `contract: 4`, so new channels start on v4.
 
 ## Security
 
@@ -41,8 +49,8 @@ reference. No per-repo contract selection is added.
 
 - Size caps before parsing: 1 MiB for `storyboard.json`, 5 MiB per image
   (`formats.read_capped`).
-- JSON: duplicate keys, `NaN`/`Infinity` and deep nesting are format errors,
-  never crashes.
+- JSON: duplicate keys, `NaN`/`Infinity`, deep nesting and integers out of float
+  range are format errors, never crashes.
 - Paths: a panel `id` is 1-64 characters of `[A-Za-z0-9_-]` and `image` must be
   exactly `images/<id>.png`, so no traversal reaches the file system. Reads of
   `storyboard.json` and panel images refuse any symlink below the video folder:
@@ -51,6 +59,9 @@ reference. No per-repo contract selection is added.
 
 ## Consequences
 
-- A channel moves to v4 by writing `storyboard.json` and the two thresholds;
-  until then its storyboard phase cannot pass its checks.
-- A v4 contract consumer that hard-coded `version == 3` must update.
+- Existing channels keep exactly their v3 checks and approvals.
+- A channel moves to v4 by adding `contract: 4`, the two storyboard thresholds
+  and `storyboard.json`. Adding `contract: 4` expires an in-force storyboard
+  approval only if `storyboard.json` or `images/` changed after it was signed.
+- Contract consumers (life-os) read `contract` from `channel.yaml` and the check
+  `since` field instead of assuming every check applies.

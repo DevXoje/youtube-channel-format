@@ -29,7 +29,12 @@ Version 3 (#15) defines the deliverable formats per phase
   guide the owner's verdict.
 
 Version 4 (#32, [ADR-0005](adr/0005-contract-v4-storyboard.md)) adds the
-storyboard panels ([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v4)):
+storyboard panels ([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v4)).
+It is **opt-in per channel**: only a channel whose `channel.yaml` declares
+`contract: 4` gets the changes below; a channel without `contract` (or with
+`contract: 3`) keeps the v3 storyboard checks and approval binding exactly.
+Each check in the JSON has `since`, the first contract version that runs it;
+use `channel_format.contract.checks_for(phase, channel)`.
 
 - New `storyboard` deliverables: `storyboard.json` (required) and
   `images/<scene-id>.png` (optional per panel). `storyboard.md` stays unchanged.

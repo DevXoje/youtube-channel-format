@@ -39,6 +39,8 @@ __all__ = [
     "active_approvals",
     "advance",
     "approve",
+    "channel_contract",
+    "checks_for",
     "contract_document",
     "evaluate",
     "gated",
@@ -69,6 +71,9 @@ class CheckSpec:
     thresholds: tuple[str, ...] = ()
     media: bool = False
     """Reads media files: manual (signed verdict) or tool mode (ADR-0003)."""
+    since: int = 1
+    """First contract version with this check; channels on an older contract
+    (`channel.yaml` `contract`) skip it (ADR-0005)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,10 +126,15 @@ def _check(id: str, description: str, *thresholds: str) -> CheckSpec:
     return CheckSpec(id, description, thresholds)
 
 
+def _v4(check: CheckSpec) -> CheckSpec:
+    return CheckSpec(check.id, check.description, check.thresholds, check.media, 4)
+
+
 def _mark_media(item: PhaseSpec) -> PhaseSpec:
     media = MEDIA_CHECKS.get(item.phase, ())
     checks = tuple(
-        CheckSpec(c.id, c.description, c.thresholds, c.id in media) for c in item.checks
+        CheckSpec(c.id, c.description, c.thresholds, c.id in media, c.since)
+        for c in item.checks
     )
     return PhaseSpec(
         item.phase, item.deliverables, checks, item.gated, item.coming_soon
@@ -177,9 +187,17 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
         (
             _check("script_coverage", "every script block has a scene"),
             _check("scene_assets", "each scene lists its assets"),
-            _check("panels_match", "storyboard.json has the scenes of storyboard.md"),
-            _check("panel_images", "every panel image is a PNG of at most 5 MB"),
-            _check("duration_in_range", "panel durations add up in range", *_DURATION),
+            _v4(
+                _check(
+                    "panels_match", "storyboard.json has the scenes of storyboard.md"
+                )
+            ),
+            _v4(_check("panel_images", "every panel image is a PNG of at most 5 MB")),
+            _v4(
+                _check(
+                    "duration_in_range", "panel durations add up in range", *_DURATION
+                )
+            ),
         ),
         gated=True,
     ),
@@ -268,6 +286,17 @@ def spec(phase: Phase) -> PhaseSpec:
     return _SPECS[phase]
 
 
+def channel_contract(channel: Channel | None) -> int:
+    """The contract version a channel opts in to; 3 when it declares none."""
+    return channel.contract if channel else 3
+
+
+def checks_for(phase: Phase, channel: Channel | None) -> tuple[CheckSpec, ...]:
+    """The checks of `phase` that apply to this channel's contract version."""
+    version = channel_contract(channel)
+    return tuple(c for c in spec(phase).checks if c.since <= version)
+
+
 def contract_document() -> dict[str, object]:
     """The machine-readable contract, as stored in docs/contracts/."""
     return {
@@ -287,6 +316,7 @@ def contract_document() -> dict[str, object]:
                         "description": check.description,
                         "thresholds": list(check.thresholds),
                         "media": check.media,
+                        "since": check.since,
                     }
                     for check in item.checks
                 ],
@@ -324,11 +354,12 @@ def evaluate(
 ) -> tuple[CheckResult, ...]:
     """One result per declared check: missing thresholds and unrun checks fail."""
     reported = {result.check: result for result in results}
-    unknown = set(reported) - {check.id for check in spec(phase).checks}
+    declared = checks_for(phase, channel)
+    unknown = set(reported) - {check.id for check in declared}
     if unknown:
         raise TransitionError(f"unknown checks for {phase.value}: {sorted(unknown)}")
     outcome: list[CheckResult] = []
-    for check in spec(phase).checks:
+    for check in declared:
         values = thresholds(channel, phase, check)
         if isinstance(values, CheckResult):
             outcome.append(values)

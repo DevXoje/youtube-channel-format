@@ -5,14 +5,15 @@ import os
 from pathlib import Path
 
 import pytest
-from tests.test_format_checks import THRESHOLDS, Library, check, png, write
+from tests.test_format_checks import THRESHOLDS, Library, png, write
 
-from channel_format.contract import CheckResult
+from channel_format.checks import run_checks
+from channel_format.contract import CheckResult, evaluate
 from channel_format.formats import (
     MAX_PANEL_IMAGE_BYTES,
     MAX_STORYBOARD_JSON_BYTES,
 )
-from channel_format.repo import Phase
+from channel_format.repo import Channel, Phase, Video, VideoState
 
 SB = Phase.STORYBOARD
 SCRIPT = "## hook\none two\n\n## body\nthree four\n"
@@ -22,6 +23,54 @@ LIMITS: dict[str, dict[str, object]] = {
     **THRESHOLDS,
     "storyboard": {"min_duration_s": 10, "max_duration_s": 20},
 }
+
+
+def channel(contract: int | None, limits: dict[str, dict[str, object]]) -> Channel:
+    data: dict[str, object] = {
+        "format": 1,
+        "prefix": "c",
+        "id": "c",
+        "name": "C",
+        "thresholds": limits,
+    }
+    if contract is not None:
+        data["contract"] = contract
+    return Channel.model_validate(data)
+
+
+def results(
+    folder: Path,
+    contract: int | None = 4,
+    limits: dict[str, dict[str, object]] | None = None,
+) -> dict[str, CheckResult]:
+    video = Video(
+        id="v",
+        title="v",
+        phase=SB,
+        state=VideoState.IN_PROGRESS,
+        deliverables={},
+        assets=(),
+        approvals=(),
+    )
+    found = run_checks(
+        folder,
+        channel(contract, LIMITS if limits is None else limits),
+        video,
+        SB,
+        library=LIB,
+    )
+    return {r.check: r for r in found}
+
+
+def check(
+    folder: Path,
+    phase: Phase,
+    name: str,
+    thresholds: dict[str, dict[str, object]] | None = None,
+    library: Library | None = None,
+) -> CheckResult:
+    assert (phase, library) == (SB, LIB)
+    return results(folder, 4, thresholds)[name]
 
 
 @pytest.fixture
@@ -274,3 +323,41 @@ def test_symlink_inside_the_folder_is_refused(folder: Path, link: str) -> None:
     assert run(folder, check_name) == CheckResult(
         check_name, False, f"{name} is a symlink"
     )
+
+
+V3_NAMES = ["script_coverage", "scene_assets"]
+
+
+@pytest.mark.parametrize("contract", [None, 3])
+def test_v3_channel_without_storyboard_json_checks_as_before(
+    folder: Path, contract: int | None
+) -> None:
+    write(folder, {"script.md": SCRIPT, "storyboard.md": BOARD})
+    found = results(folder, contract, THRESHOLDS)
+    assert list(found) == V3_NAMES
+    assert all(r.passed for r in found.values())
+    channel_v3 = channel(contract, THRESHOLDS)
+    assert [r.check for r in evaluate(channel_v3, SB, found.values())] == V3_NAMES
+
+
+def test_v4_channel_without_storyboard_json_fails(folder: Path) -> None:
+    write(folder, {"script.md": SCRIPT, "storyboard.md": BOARD})
+    found = results(folder, 4)
+    assert list(found) == [
+        *V3_NAMES,
+        "panels_match",
+        "panel_images",
+        "duration_in_range",
+    ]
+    assert found["panels_match"] == CheckResult(
+        "panels_match", False, "missing storyboard.json"
+    )
+    v4 = channel(4, LIMITS)
+    passing = [CheckResult(n, True, "") for n in V3_NAMES]
+    outcome = {r.check: r.passed for r in evaluate(v4, SB, passing)}
+    assert outcome["panels_match"] is False
+
+
+def test_unknown_contract_version_is_refused() -> None:
+    with pytest.raises(ValueError):
+        channel(5, THRESHOLDS)

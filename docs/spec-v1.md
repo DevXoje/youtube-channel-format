@@ -49,6 +49,7 @@ as unsupported, never interpreted.
 
 ```yaml
 format: 1                  # format version of the whole repo
+contract: 4                # optional; phase contract opt-in, 3 or 4, absent = 3
 prefix: math               # short channel prefix for global video ids
 id: math-shorts
 name: Math Shorts
@@ -180,7 +181,11 @@ malformed deliverable fails the checks that read it.
   assets: brand-logo-main, diagram-prime-sieve
   ```
 
-- `storyboard.json` (contract v4) holds the panels of `storyboard.md`, in video
+- Only on channels that declare `contract: 4` in `channel.yaml`
+  ([ADR-0005](adr/0005-contract-v4-storyboard.md)); a channel without it, or with
+  `contract: 3`, keeps `script_coverage` and `scene_assets` only and its storyboard
+  approval binds only the deliverables `video.yaml` lists.
+  `storyboard.json` holds the panels of `storyboard.md`, in video
   order: `{"panels": [{...}]}`. Each panel has `id` (1-64 characters of
   `[A-Za-z0-9_-]`), `block`, `narration` (strings), `duration_s` (a positive
   number, required on every panel) and `assets` (list of asset IDs); optional
@@ -201,8 +206,8 @@ malformed deliverable fails the checks that read it.
     "assets": ["brand-logo-main"], "notes": ""}]}
   ```
 
-  The storyboard approval binds `storyboard.md`, `storyboard.json` and every file
-  in `images/`, listed in `video.yaml` or not.
+  On contract 4 the storyboard approval binds `storyboard.md`, `storyboard.json`
+  and every file in `images/`, listed in `video.yaml` or not.
 
 - Narration: `scenes_covered` passes when every storyboard scene has a narration
   file. Duration and silences remain manual media checks. Animation:

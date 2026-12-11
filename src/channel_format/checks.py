@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from channel_format import formats
-from channel_format.contract import CheckResult, CheckSpec, spec, thresholds
+from channel_format.contract import CheckResult, CheckSpec, checks_for, thresholds
 from channel_format.repo import Channel, ManualCheck, Phase, ThresholdValue, Video
 
 __all__ = [
@@ -503,7 +503,7 @@ def run_checks(
     run = _Run(folder, video, phase, library, tools, others)
     mode = channel.media_checks if channel else None
     results: list[CheckResult] = []
-    for check in spec(phase).checks:
+    for check in checks_for(phase, channel):
         values = thresholds(channel, phase, check)
         if isinstance(values, CheckResult):
             results.append(values)

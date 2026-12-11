@@ -50,7 +50,14 @@ def full_channel() -> Channel:
             for name in check.thresholds:
                 thresholds.setdefault(item.phase, {})[name] = 1
     return Channel.model_validate(
-        {"format": 1, "prefix": "c", "id": "c", "name": "C", "thresholds": thresholds}
+        {
+            "format": 1,
+            "prefix": "c",
+            "id": "c",
+            "name": "C",
+            "contract": 4,
+            "thresholds": thresholds,
+        }
     )
 
 
@@ -91,12 +98,14 @@ def test_versioned_document_matches_the_contract() -> None:
                 "description": "at least N sources",
                 "thresholds": ["min_sources"],
                 "media": False,
+                "since": 1,
             },
             {
                 "id": "claims_cited",
                 "description": "each claim cites a source",
                 "thresholds": [],
                 "media": False,
+                "since": 1,
             },
         ],
     }
