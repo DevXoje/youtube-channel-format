@@ -26,12 +26,14 @@ from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
     VIDEOS_DIR,
     Approval,
+    ChannelRepo,
     Decision,
     Phase,
     Video,
     load_channel_repo,
 )
 from channel_format.signing import active_approvals, split_by_history
+from channel_format.yaml_subset import parse_yaml
 
 PRINCIPAL: Final = "channel-approver"
 """Principal of approver keys in the signers file (ADR-0002)."""
@@ -207,6 +209,27 @@ STORYBOARD_BOUND: Final = ("storyboard.md", "storyboard.json", "images")
 or not; `images` is a directory, so a new, changed or deleted panel image expires it."""
 
 
+def _contract_at(clone: Path, commit: str) -> int:
+    """`contract` of `channel.yaml` at `commit`; 3 when absent or unreadable."""
+    try:
+        text = git_output(clone, "show", f"{commit}:channel.yaml")
+        value = parse_yaml(text).get("contract")
+    except (GitError, ValueError):
+        return 3
+    return 4 if type(value) is int and value == 4 else 3
+
+
+def _bound_contract(clone: Path, repo: ChannelRepo, records: Iterable[Approval]) -> int:
+    """The highest contract among HEAD and the commits the storyboard approvals
+    name: `channel.yaml` is unsigned, so a later downgrade must not shrink what
+    a v4 approval binds."""
+    versions = [channel_contract(repo.channel)]
+    versions += [
+        _contract_at(clone, r.commit) for r in records if r.phase is Phase.STORYBOARD
+    ]
+    return max(versions)
+
+
 def _deliverable_commits(clone: Path, video: Video, contract: int) -> dict[Phase, str]:
     """The last commit touching each phase's deliverables; empty without Git."""
     if not (clone / ".git").exists():
@@ -260,7 +283,7 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
         )
     verdict.in_force = active_approvals(
         split.records,
-        _deliverable_commits(clone, video, channel_contract(repo.channel)),
+        _deliverable_commits(clone, video, _bound_contract(clone, repo, split.records)),
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed

@@ -32,7 +32,10 @@ contract: 4   # optional; 3 or 4; absent means 3
   unknown check.
 - On a v4 channel the storyboard approval binds `storyboard.md`,
   `storyboard.json` and the `images/` directory through a Git pathspec, listed in
-  `video.yaml` or not. On a v3 channel it binds only what `video.yaml` lists, as
+  `video.yaml` or not. `channel.yaml` is not signed, so the version used for the
+  binding is the highest of `channel.yaml` at HEAD and at each commit a
+  storyboard approval names: an agent that drops `contract: 4` after an approval
+  cannot shrink what that approval binds. On a v3 channel it binds only what `video.yaml` lists, as
   before.
 - `CONTRACT_VERSION` is 4 and `phase-contract.v4.json` describes every check with
   its `since`; `phase-contract.v3.json` stays for reference. Other values of

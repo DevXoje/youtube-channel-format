@@ -769,3 +769,23 @@ def test_v3_storyboard_approval_ignores_images_and_json(
     git(world.clone, "add", "-A")
     git(world.clone, "commit", "-qm", "agent edits")
     assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_downgrading_contract_does_not_keep_a_v4_storyboard_approval(
+    world: World,
+) -> None:
+    """channel.yaml is unsigned: an agent dropping `contract: 4` after the
+    approval must not shrink what the approval binds."""
+    _storyboard_world(world)
+    folder = world.clone / "videos" / VIDEO
+    yaml_path = world.clone / "channel.yaml"
+    yaml_path.write_text(yaml_path.read_text().replace("contract: 4\n", ""))
+    video_yaml = folder / "video.yaml"
+    video_yaml.write_text(video_yaml.read_text().replace("    - storyboard.json\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "back to v3")
+    (folder / "images" / "s1.png").write_bytes(b"\x89PNG two")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits image")
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
