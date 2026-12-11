@@ -1,0 +1,40 @@
+# Channel template: replace prefix, id and name, then tune the thresholds.
+format: 1
+contract: 4                 # phase contract; omit to stay on 3
+prefix: mychan
+id: my-channel
+name: My Channel
+thresholds:
+  research:
+    min_sources: 3
+  script:
+    min_duration_s: 240
+    max_duration_s: 480
+    words_per_minute: 150
+    structure: [hook, body, outro]
+  storyboard:
+    min_duration_s: 240
+    max_duration_s: 480
+  narration:
+    min_duration_s: 240
+    max_duration_s: 480
+    max_silence_s: 2
+    silence_threshold_db: -50
+  animation:
+    max_sync_offset_ms: 100
+  export:
+    min_duration_s: 240
+    max_duration_s: 480
+    resolution: 1920x1080
+    codec: h264
+  post_production:
+    target_lufs: -14
+    lufs_tolerance: 1
+  marketing:
+    max_title_chars: 100
+    max_description_chars: 5000
+    max_tags: 15
+    thumbnail: 1280x720
+# Media checks (narration, animation sync, export, audio levels): manual = your signed verdict
+# in the approval (ADR-0003); tool (ffmpeg) is disabled for now.
+media_checks: manual

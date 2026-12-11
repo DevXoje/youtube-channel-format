@@ -1,0 +1,48 @@
+[project]
+name = "youtube-channel-format"
+version = "0.1.0"
+description = "YouTube channel format."
+readme = "README.md"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.11",
+]
+
+[project.scripts]
+channel-format = "channel_format.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyright[nodejs]>=1.1.400",
+    "pytest>=8.4",
+    "ruff>=0.12",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "channel_format"
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.pyright]
+include = ["src", "tests", "scripts"]
+exclude = ["**/.venv", "**/__pycache__", "**/.pytest_cache", "**/.ruff_cache"]
+pythonVersion = "3.13"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--import-mode=importlib"]

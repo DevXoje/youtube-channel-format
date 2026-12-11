@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Local environment files (never versioned)
+.env
+.env.*
+
+# Agent caches
+.atl/
+
+# OS
+.DS_Store
