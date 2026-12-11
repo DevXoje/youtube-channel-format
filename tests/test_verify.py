@@ -684,7 +684,11 @@ def test_i11_broken_legacy_symlink_is_reported_as_ignored(world: World) -> None:
     ]
 
 
-def _storyboard_world(world: World, contract: int | None = 4) -> str:
+def _storyboard_world(
+    world: World,
+    contract: int | None = 4,
+    listed: tuple[str, ...] = ("storyboard.md", "storyboard.json"),
+) -> str:
     """Adds a storyboard to the video and returns the commit that wrote it."""
     if contract is not None:
         yaml_path = world.clone / "channel.yaml"
@@ -699,11 +703,9 @@ def _storyboard_world(world: World, contract: int | None = 4) -> str:
     (folder / "images").mkdir()
     (folder / "images" / "s1.png").write_bytes(b"\x89PNG one")
     video_yaml = folder / "video.yaml"
+    rows = "".join(f"    - {name}\n" for name in listed)
     video_yaml.write_text(
-        video_yaml.read_text().replace(
-            "assets:",
-            "  storyboard:\n    - storyboard.md\n    - storyboard.json\nassets:",
-        )
+        video_yaml.read_text().replace("assets:", f"  storyboard:\n{rows}assets:")
     )
     git(world.clone, "add", "-A")
     git(world.clone, "commit", "-qm", "storyboard")
@@ -756,14 +758,9 @@ def test_storyboard_approval_expires_when_a_panel_image_is_deleted(
 def test_v3_storyboard_approval_ignores_images_and_json(
     world: World, contract: int | None
 ) -> None:
-    _storyboard_world(world, contract)
+    _storyboard_world(world, contract, listed=("storyboard.md",))
     folder = world.clone / "videos" / VIDEO
-    video_yaml = folder / "video.yaml"
-    video_yaml.write_text(video_yaml.read_text().replace("    - storyboard.json\n", ""))
-    git(world.clone, "add", "-A")
-    git(world.clone, "commit", "-qm", "list only storyboard.md")
     pins = [fingerprint_of(world.approver)]
-    # re-approve at the new head of storyboard.md is not needed: video.yaml is not bound
     assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
     (folder / "images" / "s1.png").write_bytes(b"\x89PNG two")
     (folder / "storyboard.json").write_text("changed\n")
@@ -781,8 +778,6 @@ def test_downgrading_contract_does_not_keep_a_v4_storyboard_approval(
     folder = world.clone / "videos" / VIDEO
     yaml_path = world.clone / "channel.yaml"
     yaml_path.write_text(yaml_path.read_text().replace("contract: 4\n", ""))
-    video_yaml = folder / "video.yaml"
-    video_yaml.write_text(video_yaml.read_text().replace("    - storyboard.json\n", ""))
     git(world.clone, "add", "-A")
     git(world.clone, "commit", "-qm", "back to v3")
     (folder / "images" / "s1.png").write_bytes(b"\x89PNG two")

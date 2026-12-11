@@ -13,12 +13,13 @@ raise `TransitionError`. Clients write approvals; agents never do.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from channel_format.repo import (
     MEDIA_CHECKS,
     PHASES,
+    VIDEO_FILE,
     Channel,
     Phase,
     ThresholdValue,
@@ -43,6 +44,7 @@ __all__ = [
     "checks_for",
     "contract_document",
     "evaluate",
+    "fixed_files",
     "gated",
     "reject",
     "spec",
@@ -59,7 +61,9 @@ check; new thresholds `script.structure`, `script.words_per_minute`,
 4: storyboard deliverables `storyboard.json` and `images/<scene-id>.png`; new
 storyboard checks `panels_match`, `panel_images` and `duration_in_range`
 (thresholds `storyboard.min_duration_s`/`max_duration_s`); the storyboard
-approval also binds `storyboard.json` and every file in `images/`."""
+approval also binds `storyboard.json` and every file in `images/`.
+Every phase approval binds the files its checks read (`CheckSpec.reads`) and
+`video.yaml`, listed in `video.yaml` or not (ADR-0005)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +78,10 @@ class CheckSpec:
     since: int = 1
     """First contract version with this check; channels on an older contract
     (`channel.yaml` `contract`) skip it (ADR-0005)."""
+    reads: tuple[str, ...] = ()
+    """Fixed files of the video folder the check reads besides the phase's
+    listed deliverables; a folder (such as `images`) covers every file below
+    it. The phase approval binds them (`fixed_files`, ADR-0005)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,34 +130,46 @@ POST_PUBLICATION_METRICS: Final[tuple[MetricSpec, ...]] = (
 )
 
 
-def _check(id: str, description: str, *thresholds: str) -> CheckSpec:
-    return CheckSpec(id, description, thresholds)
+def _check(
+    id: str, description: str, *thresholds: str, reads: tuple[str, ...] = ()
+) -> CheckSpec:
+    return CheckSpec(id, description, thresholds, reads=reads)
 
 
 def _v4(check: CheckSpec) -> CheckSpec:
-    return CheckSpec(check.id, check.description, check.thresholds, check.media, 4)
+    return replace(check, since=4)
 
 
 def _mark_media(item: PhaseSpec) -> PhaseSpec:
     media = MEDIA_CHECKS.get(item.phase, ())
-    checks = tuple(
-        CheckSpec(c.id, c.description, c.thresholds, c.id in media, c.since)
-        for c in item.checks
-    )
+    checks = tuple(replace(c, media=c.id in media) for c in item.checks)
     return PhaseSpec(
         item.phase, item.deliverables, checks, item.gated, item.coming_soon
     )
 
 
 _DURATION = ("min_duration_s", "max_duration_s")
+_RESEARCH = ("research.md",)
+_SCRIPT = ("script.md",)
+_BOARD = ("storyboard.md",)
+_PANELS = ("storyboard.json",)
+_MARKETING = ("marketing.yaml",)
 
 _PHASES: Final[tuple[PhaseSpec, ...]] = (
     PhaseSpec(
         Phase.TOPIC_SELECTION,
         "topic.md: frontmatter topic, angle, audience",
         (
-            _check("required_fields", "topic, angle and audience are present"),
-            _check("not_duplicate", "not a duplicate of an existing channel topic"),
+            _check(
+                "required_fields",
+                "topic, angle and audience are present",
+                reads=("topic.md",),
+            ),
+            _check(
+                "not_duplicate",
+                "not a duplicate of an existing channel topic",
+                reads=("topic.md",),
+            ),
         ),
         gated=True,
     ),
@@ -157,8 +177,8 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
         Phase.RESEARCH,
         "research.md: ## Sources [S<n>] and ## Claims citing them",
         (
-            _check("min_sources", "at least N sources", "min_sources"),
-            _check("claims_cited", "each claim cites a source"),
+            _check("min_sources", "at least N sources", "min_sources", reads=_RESEARCH),
+            _check("claims_cited", "each claim cites a source", reads=_RESEARCH),
         ),
     ),
     PhaseSpec(
@@ -170,14 +190,26 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
                 "estimated duration in range",
                 *_DURATION,
                 "words_per_minute",
+                reads=_SCRIPT,
             ),
-            _check("follows_structure", "follows the channel structure", "structure"),
+            _check(
+                "follows_structure",
+                "follows the channel structure",
+                "structure",
+                reads=_SCRIPT,
+            ),
         ),
     ),
     PhaseSpec(
         Phase.SCRIPT_REVIEW,
         "review.md: ## Findings [blocking|major|minor]",
-        (_check("no_blocking_findings", "no open blocking findings"),),
+        (
+            _check(
+                "no_blocking_findings",
+                "no open blocking findings",
+                reads=("review.md",),
+            ),
+        ),
         gated=True,
     ),
     PhaseSpec(
@@ -185,17 +217,32 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
         "storyboard.md: ## <scene-id> (<script block>) plus assets line; "
         "storyboard.json: panels; images/<scene-id>.png (optional)",
         (
-            _check("script_coverage", "every script block has a scene"),
-            _check("scene_assets", "each scene lists its assets"),
+            _check(
+                "script_coverage",
+                "every script block has a scene",
+                reads=(*_SCRIPT, *_BOARD),
+            ),
+            _check("scene_assets", "each scene lists its assets", reads=_BOARD),
             _v4(
                 _check(
-                    "panels_match", "storyboard.json has the scenes of storyboard.md"
+                    "panels_match",
+                    "storyboard.json has the scenes of storyboard.md",
+                    reads=(*_BOARD, *_PANELS),
                 )
             ),
-            _v4(_check("panel_images", "every panel image is a PNG of at most 5 MB")),
             _v4(
                 _check(
-                    "duration_in_range", "panel durations add up in range", *_DURATION
+                    "panel_images",
+                    "every panel image is a PNG of at most 5 MB",
+                    reads=(*_PANELS, "images"),
+                )
+            ),
+            _v4(
+                _check(
+                    "duration_in_range",
+                    "panel durations add up in range",
+                    *_DURATION,
+                    reads=_PANELS,
                 )
             ),
         ),
@@ -204,13 +251,23 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
     PhaseSpec(
         Phase.MEDIA,
         "assets in the library",
-        (_check("assets_resolve", "every storyboard asset resolves by ID"),),
+        (
+            _check(
+                "assets_resolve",
+                "every storyboard asset resolves by ID",
+                reads=_BOARD,
+            ),
+        ),
     ),
     PhaseSpec(
         Phase.NARRATION,
         "narration/<scene-id>.(wav|mp3) per scene",
         (
-            _check("scenes_covered", "every scene has audio"),
+            _check(
+                "scenes_covered",
+                "every scene has audio",
+                reads=(*_BOARD, "narration"),
+            ),
             _check("duration_in_range", "total duration in range", *_DURATION),
             _check(
                 "no_long_silences",
@@ -244,12 +301,17 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
         Phase.POST_PRODUCTION,
         "post/final.mp4 plus music.yaml",
         (
-            _check("music_licensed", "every music track has a license"),
+            _check(
+                "music_licensed",
+                "every music track has a license",
+                reads=("music.yaml",),
+            ),
             _check(
                 "audio_levels",
                 "loudness at the target",
                 "target_lufs",
                 "lufs_tolerance",
+                reads=("post/final.mp4",),
             ),
         ),
         gated=True,
@@ -264,15 +326,27 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
                 "max_title_chars",
                 "max_description_chars",
                 "max_tags",
+                reads=_MARKETING,
             ),
-            _check("valid_thumbnail", "thumbnail has the expected size", "thumbnail"),
+            _check(
+                "valid_thumbnail",
+                "thumbnail has the expected size",
+                "thumbnail",
+                reads=(*_MARKETING, "thumbnail.png"),
+            ),
         ),
         gated=True,
     ),
     PhaseSpec(
         Phase.PUBLICATION,
         "publication.yaml (youtube_id, published_at)",
-        (_check("video_id_recorded", "the YouTube video ID is recorded"),),
+        (
+            _check(
+                "video_id_recorded",
+                "the YouTube video ID is recorded",
+                reads=("publication.yaml",),
+            ),
+        ),
     ),
     PhaseSpec(Phase.POST_PUBLICATION, "metrics", (), coming_soon=True),
 )
@@ -295,6 +369,15 @@ def checks_for(phase: Phase, channel: Channel | None) -> tuple[CheckSpec, ...]:
     """The checks of `phase` that apply to this channel's contract version."""
     version = channel_contract(channel)
     return tuple(c for c in spec(phase).checks if c.since <= version)
+
+
+def fixed_files(phase: Phase, version: int) -> tuple[str, ...]:
+    """What every approval of `phase` binds on contract `version`, listed in
+    `video.yaml` or not: the files its checks read (`CheckSpec.reads`) and
+    `video.yaml` (owner decision on #32, ADR-0005). Paths are relative to the
+    video folder; a folder covers every file below it."""
+    reads = [name for c in spec(phase).checks if c.since <= version for name in c.reads]
+    return tuple(dict.fromkeys([*reads, VIDEO_FILE]))
 
 
 def contract_document() -> dict[str, object]:

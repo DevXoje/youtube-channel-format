@@ -137,8 +137,13 @@ folders (`videos`, `videos/<id>`, ...): an entry other than exactly that path,
 such as `videoſ/<id>/script.md` or `videos/<id>/imageſ/s1.png`, leaves the
 phase with no approval in force with `<phase>: tree entry <entry> collides with
 <path>`. A folding video folder is a folder of every phase's bound paths, so it
-affects every phase. `check` reads the working tree only; the binding decides
-whether an approval counts.
+affects every phase. `check` reads the working tree, but with `.git` it folds
+the same way the Git tree at `HEAD` against every file the checked phase reads
+(`channel.yaml`, the phase's bound files and, for `topic_selection`, the other
+videos' `topic.md`): a collision fails the video with
+`"problem": "tree entry <entry> collides with <path>"` (several joined by `; `).
+Without `.git` it runs no Git command. The binding alone decides whether an
+approval counts.
 - Assets are referenced only by library ID, never by path.
 - Unknown keys are rejected.
 
@@ -216,7 +221,8 @@ malformed deliverable fails the checks that read it.
 - Only on channels that declare `contract: 4` in `channel.yaml`
   ([ADR-0005](adr/0005-contract-v4-storyboard.md)); a channel without it, or with
   `contract: 3`, keeps `script_coverage` and `scene_assets` only and its storyboard
-  approval binds only the deliverables `video.yaml` lists.
+  approval binds what those read (`script.md`, `storyboard.md`), `video.yaml` and
+  the deliverables `video.yaml` lists ([approvals](#agent-rules)).
   `storyboard.json` holds the panels of `storyboard.md`, in video
   order: `{"panels": [{...}]}`. Each panel has `id` (1-64 characters of
   `[A-Za-z0-9_-]`), `block`, `narration` (strings), `duration_s` (a positive
@@ -239,8 +245,8 @@ malformed deliverable fails the checks that read it.
     "assets": ["brand-logo-main"], "notes": ""}]}
   ```
 
-  On contract 4 the storyboard approval binds `storyboard.md`, `storyboard.json`
-  and every file in `images/`, listed in `video.yaml` or not.
+  On contract 4 the storyboard approval also binds `storyboard.json` and every
+  file in `images/`, listed in `video.yaml` or not.
 
 - Narration: `scenes_covered` passes when every storyboard scene has a narration
   file. Duration and silences remain manual media checks. Animation:
@@ -350,8 +356,13 @@ Agents working on a channel repo follow these rules:
 An approval is valid when a commit reachable from `HEAD`, signed with a pinned key
 ([ADR-0002](adr/0002-agent-signature-trust.md)), introduced a `decision: approved`
 record for the phase, and it is not expired: its `commit` equals the last commit
-touching the phase's deliverables, and no later rejection returned the video to this
+touching the phase's bound files, and no later rejection returned the video to this
 phase or an earlier one ([phase contract](phase-contract.md#approvals-and-rollback)).
+A phase's bound files are the deliverables `video.yaml` lists for it, the fixed
+files its checks read (`channel_format.checks.bound_files`) and `video.yaml`
+itself; the listing can add bound files but never remove one. So any commit that
+changes `video.yaml` (including the agent advancing `phase` or `state`) expires
+every approval in force (ADR-0005).
 On a clone without `.git`, `verify` runs no Git command and lists no approval
 in force (`approvals: []`); `check` then has no signed verdicts.
 `channel_format.prompts.AGENT_RULES` holds the list above; a test keeps both equal.

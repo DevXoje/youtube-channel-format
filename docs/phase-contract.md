@@ -32,7 +32,8 @@ Version 4 (#32, [ADR-0005](adr/0005-contract-v4-storyboard.md)) adds the
 storyboard panels ([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v4)).
 It is **opt-in per channel**: only a channel whose `channel.yaml` declares
 `contract: 4` gets the changes below; a channel without `contract` (or with
-`contract: 3`) keeps the v3 storyboard checks and approval binding exactly.
+`contract: 3`) keeps the v3 storyboard checks; its approvals bind what those
+checks read ([approvals](#approvals-and-rollback)).
 Each check in the JSON has `since`, the first contract version that runs it;
 use `channel_format.contract.checks_for(phase, channel)`.
 
@@ -40,8 +41,8 @@ use `channel_format.contract.checks_for(phase, channel)`.
   `images/<scene-id>.png` (optional per panel). `storyboard.md` stays unchanged.
 - New `storyboard` checks: `panels_match`, `panel_images` and `duration_in_range`,
   with new thresholds `storyboard.min_duration_s` and `storyboard.max_duration_s`.
-- The storyboard approval binds `storyboard.md`, `storyboard.json` and every file
-  in `images/`: adding, changing or deleting any of them expires it.
+- The storyboard approval also binds `storyboard.json` and every file in
+  `images/`: adding, changing or deleting any of them expires it.
 - Agents declare the owner's drafts they apply with `Applied-Draft:` commit
   trailers ([agent rules](spec-v1.md#agent-rules)).
 
@@ -100,10 +101,28 @@ check the phase does not declare is an error.
 ## Approvals and rollback
 
 The client records owner decisions in `videos/<id>/approvals.yaml`. An
-approval is bound to the commit hash of the deliverable it approved:
+approval is bound to the commit hash of the deliverable it approved. A phase's
+bound files are, on contract v3 and v4 alike (ADR-0005):
 
-- If the deliverable changes later (its current commit differs), the approval expires and
-  the phase needs approval again.
+- the deliverables `video.yaml` lists for the phase;
+- the fixed files its checks read (`CheckSpec.reads`, collected by
+  `channel_format.contract.fixed_files`), listed or not: `topic.md`
+  (topic_selection), `research.md`, `script.md`, `review.md` (script_review),
+  `script.md` and `storyboard.md` (storyboard; on v4 also `storyboard.json` and
+  `images/`), `storyboard.md` (media), `storyboard.md` and `narration/`
+  (narration), `music.yaml` and `post/final.mp4` (post_production),
+  `marketing.yaml`, `thumbnail.png` and the thumbnail `marketing.yaml` names
+  (marketing), `publication.yaml`; a folder covers every file below it;
+- `videos/<id>/video.yaml`.
+
+The listing can add bound files but never remove one: `video.yaml` is unsigned.
+The other videos' `topic.md`, read by `not_duplicate`, are bound by their own
+videos' approvals, not this one.
+
+- If a bound file changes later (the last commit touching them differs), the
+  approval expires and the phase needs approval again. Because `video.yaml` is
+  bound, any `video.yaml` commit, including the agent advancing `phase` or
+  `state`, expires every approval in force.
 - A rejection names `return_to`: the video goes back to that phase, and the approvals of
   that phase and every later phase expire.
 

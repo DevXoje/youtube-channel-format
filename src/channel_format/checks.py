@@ -27,8 +27,21 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from channel_format import formats
-from channel_format.contract import CheckResult, CheckSpec, checks_for, thresholds
-from channel_format.repo import Channel, ManualCheck, Phase, ThresholdValue, Video
+from channel_format.contract import (
+    CheckResult,
+    CheckSpec,
+    checks_for,
+    fixed_files,
+    thresholds,
+)
+from channel_format.repo import (
+    VIDEOS_DIR,
+    Channel,
+    ManualCheck,
+    Phase,
+    ThresholdValue,
+    Video,
+)
 
 __all__ = [
     "MEDIA_MODE_MISSING",
@@ -39,6 +52,8 @@ __all__ = [
     "ToolError",
     "ToolMissingError",
     "Tools",
+    "bound_files",
+    "read_paths",
     "run_checks",
     "run_tool",
 ]
@@ -463,6 +478,44 @@ class _Run:
                 return f"malformed youtube_id in {PUBLICATION}"
             return ""
         return NO_TOOL_CHECK
+
+
+def bound_files(
+    folder: Path, video: Video, phase: Phase, version: int
+) -> tuple[str, ...]:
+    """Every file an approval of `phase` binds, relative to `folder`: the
+    listed deliverables, the fixed files the phase's checks read on contract
+    `version` (`contract.fixed_files`, with `video.yaml`) and the thumbnail
+    `marketing.yaml` names. The listing adds bound files but never removes
+    one, so what the checks read is always bound (ADR-0005). The other videos'
+    `topic.md`, read by `not_duplicate`, belong to their own videos."""
+    names = [*video.deliverables.get(phase, ()), *fixed_files(phase, version)]
+    if phase is Phase.MARKETING:
+        try:
+            named = formats.read_yaml(folder, MARKETING).get("thumbnail")
+        except formats.FormatError:
+            named = None
+        if isinstance(named, str) and named:
+            names.append(named)
+    return tuple(dict.fromkeys(names))
+
+
+def read_paths(
+    root: Path,
+    video: Video,
+    phase: Phase,
+    version: int,
+    others: Sequence[Video] = (),
+) -> tuple[str, ...]:
+    """Repo-relative paths `run_checks` reads for `phase` of `video` in the repo
+    at `root`: its `bound_files` and, for `not_duplicate`, the other videos'
+    `topic.md`."""
+    folder = f"{VIDEOS_DIR}/{video.id}"
+    names = bound_files(root / folder, video, phase, version)
+    paths = [f"{folder}/{name}" for name in names]
+    if phase is Phase.TOPIC_SELECTION:
+        paths += [f"{VIDEOS_DIR}/{o.id}/{TOPIC}" for o in others if o.id != video.id]
+    return tuple(dict.fromkeys(paths))
 
 
 def _media_result(

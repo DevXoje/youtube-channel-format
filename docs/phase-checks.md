@@ -16,7 +16,10 @@
 
 Without `--video` it checks every video; without `--phase`, each video's current
 phase. It exits `1` when any check fails or the video is unknown. `issues` lists
-files the reader could not read. The library entry point is
+files the reader could not read. With `.git`, a video whose read files collide
+with a Git tree entry at `HEAD` (same name after folding case and Unicode form,
+[spec-v1.md](spec-v1.md#exact-regular-files)) fails with
+`"problem": "tree entry <entry> collides with <path>"`. The library entry point is
 `channel_format.checks.run_checks`.
 
 Every check reads its thresholds from `channel.yaml`. A missing threshold fails the

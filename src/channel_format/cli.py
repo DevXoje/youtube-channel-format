@@ -11,10 +11,13 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from channel_format.checks import run_checks
-from channel_format.contract import spec
+from channel_format.checks import read_paths, run_checks
+from channel_format.contract import channel_contract, spec
+from channel_format.files import FileRuleError, tree_collisions
+from channel_format.gitcmd import run_git
 from channel_format.repo import (
     APPROVALS_FILE,
+    CHANNEL_FILE,
     PHASES,
     VIDEOS_DIR,
     Approval,
@@ -31,6 +34,7 @@ from channel_format.verify import (
     describe,
     format_utc,
     split_pins,
+    tree_entries,
     verify_approvals,
 )
 
@@ -76,7 +80,9 @@ def _parser() -> argparse.ArgumentParser:
             "manual takes the owner's verdicts only from signed, in-force "
             "approvals (pinned keys, as in verify) and is pending without one; "
             "tool is disabled for now. Asset resolution needs an asset library, "
-            "so it fails here."
+            "so it fails here. With .git, a video fails with a problem when a Git "
+            "tree entry at HEAD folds (case, Unicode form) onto a file its checks "
+            "read."
         ),
     )
     check.add_argument("repo", type=Path, help="channel repo clone")
@@ -120,6 +126,29 @@ def _verdicts(
     return approval.checks if approval else {}
 
 
+def _tree(clone: Path) -> list[str]:
+    """The Git tree at HEAD; empty without `.git` (no Git command runs) or
+    before the first commit. Raises `GitError`."""
+    if not (clone / ".git").exists():
+        return []
+    if run_git(clone, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+        return []
+    return tree_entries(clone)
+
+
+def _collisions(tree: list[str], paths: Sequence[str]) -> list[str]:
+    """Tree entries folding onto one of `paths`; a path breaking the file rule
+    is left to the check that reads it."""
+    valid: list[str] = []
+    for path in paths:
+        try:
+            tree_collisions((), [path])
+        except FileRuleError:
+            continue
+        valid.append(path)
+    return tree_collisions(tree, valid)
+
+
 def _check(
     clone: Path, video_id: str | None, phase: str | None, pins: list[str]
 ) -> int:
@@ -151,6 +180,12 @@ def _check(
         }
         for vid, reason in sorted(unreadable.items())
     ]
+    try:
+        tree = _tree(clone) if videos else []
+    except GitError as error:
+        print(f"cannot read git history: {error}", file=sys.stderr)
+        return 1
+    version = channel_contract(repo.channel)
     for video in videos:
         target = Phase(phase) if phase else video.phase
         mode = repo.channel.media_checks if repo.channel else None
@@ -159,6 +194,8 @@ def _check(
         except GitError as error:
             print(f"cannot read git history: {error}", file=sys.stderr)
             return 1
+        reads = read_paths(clone, video, target, version, repo.videos)
+        collisions = _collisions(tree, [CHANNEL_FILE, *reads])
         checks = run_checks(
             clone / VIDEOS_DIR / video.id,
             repo.channel,
@@ -167,11 +204,16 @@ def _check(
             verdicts=verdicts,
             others=repo.videos,
         )
+        result: dict[str, object] = {
+            "video": video.id,
+            "phase": target.value,
+            "passed": not collisions and all(c.passed for c in checks),
+        }
+        if collisions:
+            result["problem"] = "; ".join(collisions)
         results.append(
             {
-                "video": video.id,
-                "phase": target.value,
-                "passed": all(c.passed for c in checks),
+                **result,
                 "checks": [
                     {
                         "check": c.check,

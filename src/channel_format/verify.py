@@ -23,10 +23,12 @@ from typing import Final
 
 from pydantic import TypeAdapter
 
+from channel_format.checks import bound_files
 from channel_format.contract import channel_contract
 from channel_format.files import FileRuleError, check_bound, tree_collisions
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
+    PHASES,
     VIDEOS_DIR,
     Approval,
     ChannelRepo,
@@ -208,11 +210,6 @@ def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
     return None
 
 
-STORYBOARD_BOUND: Final = ("storyboard.md", "storyboard.json", "images")
-"""On contract 4 the storyboard approval binds these, listed in `video.yaml`
-or not; `images` is a directory, so a new, changed or deleted panel image expires it."""
-
-
 _CONTRACT: Final = TypeAdapter(ContractVersion)
 
 
@@ -240,10 +237,27 @@ def _bound_contract(clone: Path, repo: ChannelRepo) -> int:
     return max((_contract_at(clone, c) for c in commits), default=3)
 
 
+def tree_entries(clone: Path) -> list[str]:
+    """Every file path of the Git tree at HEAD, relative to the repo root."""
+    tree = git_output(
+        clone, "ls-tree", "-r", "--name-only", "-z", "HEAD", errors="surrogateescape"
+    )
+    return [path for path in tree.split("\0") if path]
+
+
 def _deliverable_commits(
-    clone: Path, repo: ChannelRepo, video: Video, problems: list[str]
+    clone: Path,
+    repo: ChannelRepo,
+    video: Video,
+    approved: Iterable[Phase],
+    problems: list[str],
 ) -> dict[Phase, str]:
-    """The last commit touching each phase's deliverables; empty without Git.
+    """The last commit touching each phase's bound files; empty without Git.
+
+    Each phase listed in `video.yaml` or `approved` binds `checks.bound_files`:
+    its listing, the fixed files its checks read and `video.yaml`, so an
+    unsigned listing never unbinds what the checks read (ADR-0005). On contract
+    4 (`_bound_contract`) the storyboard binds `storyboard.json` and `images/`.
 
     The bound files follow the rule the checks read by (`files`): a symlink, a
     name variant or anything but regular files below a bound path leaves the
@@ -256,14 +270,11 @@ def _deliverable_commits(
         return {}
     contract = _bound_contract(clone, repo)
     folder = clone / VIDEOS_DIR / video.id
-    tree = git_output(
-        clone, "ls-tree", "-r", "--name-only", "-z", "HEAD", errors="surrogateescape"
-    )
-    entries = [path for path in tree.split("\0") if path]
+    entries = tree_entries(clone)
     commits: dict[Phase, str] = {}
-    for phase, names in video.deliverables.items():
-        extra = phase is Phase.STORYBOARD and contract >= 4
-        bound = list(dict.fromkeys([*names, *STORYBOARD_BOUND] if extra else names))
+    phases = {*video.deliverables, *approved}
+    for phase in [p for p in PHASES if p in phases]:
+        bound = bound_files(folder, video, phase, contract)
         try:
             for name in bound:
                 check_bound(folder, name)
@@ -319,9 +330,10 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
             video.approvals,
             lambda commit: _signer_fingerprint(clone, commit, signers) in trusted,
         )
+    approved = {r.phase for r in split.records if r.decision is Decision.APPROVED}
     verdict.in_force = active_approvals(
         split.records,
-        _deliverable_commits(clone, repo, video, verdict.problems),
+        _deliverable_commits(clone, repo, video, approved, verdict.problems),
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed
@@ -368,5 +380,6 @@ __all__ = [
     "current_rejection",
     "fingerprint",
     "rework_reason",
+    "tree_entries",
     "verify_approvals",
 ]
