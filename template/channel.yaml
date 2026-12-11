@@ -1,5 +1,6 @@
 # Channel template: replace prefix, id and name, then tune the thresholds.
 format: 1
+contract: 4                 # phase contract; omit to stay on 3
 prefix: mychan
 id: my-channel
 name: My Channel
@@ -11,6 +12,9 @@ thresholds:
     max_duration_s: 480
     words_per_minute: 150
     structure: [hook, body, outro]
+  storyboard:
+    min_duration_s: 240
+    max_duration_s: 480
   narration:
     min_duration_s: 240
     max_duration_s: 480

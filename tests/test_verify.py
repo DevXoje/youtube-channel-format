@@ -13,7 +13,8 @@ import pytest
 from tests.gitkeys import allowed_signers, git, make_key, signed_commit
 
 from channel_format.cli import main
-from channel_format.repo import Phase
+from channel_format.contract import channel_contract
+from channel_format.repo import Phase, load_channel_repo
 from channel_format.verify import (
     ENV_PINS,
     LEGACY_SIGNERS_FILE,
@@ -681,3 +682,218 @@ def test_i11_broken_legacy_symlink_is_reported_as_ignored(world: World) -> None:
     assert verdict.problems == [
         f"{LEGACY_SIGNERS_FILE} is ignored; delete it (ADR-0002 migration)"
     ]
+
+
+def _storyboard_world(world: World, contract: int | None = 4) -> str:
+    """Adds a storyboard to the video and returns the commit that wrote it."""
+    if contract is not None:
+        yaml_path = world.clone / "channel.yaml"
+        yaml_path.write_text(
+            yaml_path.read_text().replace(
+                "format: 1\n", f"format: 1\ncontract: {contract}\n", 1
+            )
+        )
+    folder = world.clone / "videos" / VIDEO
+    (folder / "storyboard.md").write_text("## s1 (hook)\nassets: brand-logo-main\n")
+    (folder / "storyboard.json").write_text('{"panels": []}')
+    (folder / "images").mkdir()
+    (folder / "images" / "s1.png").write_bytes(b"\x89PNG one")
+    video_yaml = folder / "video.yaml"
+    video_yaml.write_text(
+        video_yaml.read_text().replace(
+            "assets:",
+            "  storyboard:\n    - storyboard.md\n    - storyboard.json\nassets:",
+        )
+    )
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "storyboard")
+    commit = git(world.clone, "rev-parse", "HEAD").strip()
+    (world.clone / APPROVALS).write_text(
+        "format: 1\nrecords:\n"
+        "  - phase: storyboard\n"
+        "    decision: approved\n"
+        "    approver: owner-sub\n"
+        f"    commit: {commit}\n"
+        '    at: "2026-12-02T10:00:00Z"\n'
+    )
+    git(world.clone, "add", "-A")
+    signed_commit(
+        world.clone,
+        world.approver,
+        "approve storyboard",
+        when="2026-12-02T10:00:00+00:00",
+    )
+    return commit
+
+
+@pytest.mark.parametrize(
+    "change", ["images/s1.png", "images/s2.png", "storyboard.json", "storyboard.md"]
+)
+def test_storyboard_approval_expires_when_any_bound_file_changes(
+    world: World, change: str
+) -> None:
+    _storyboard_world(world)
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
+    path = world.clone / "videos" / VIDEO / change
+    path.write_bytes(b"\x89PNG two" if change.endswith(".png") else b"changed\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits")
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_storyboard_approval_expires_when_a_panel_image_is_deleted(
+    world: World,
+) -> None:
+    _storyboard_world(world)
+    pins = [fingerprint_of(world.approver)]
+    git(world.clone, "rm", "-q", f"videos/{VIDEO}/images/s1.png")
+    git(world.clone, "commit", "-qm", "drop image")
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+@pytest.mark.parametrize("contract", [None, 3])
+def test_v3_storyboard_approval_ignores_images_and_json(
+    world: World, contract: int | None
+) -> None:
+    _storyboard_world(world, contract)
+    folder = world.clone / "videos" / VIDEO
+    video_yaml = folder / "video.yaml"
+    video_yaml.write_text(video_yaml.read_text().replace("    - storyboard.json\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "list only storyboard.md")
+    pins = [fingerprint_of(world.approver)]
+    # re-approve at the new head of storyboard.md is not needed: video.yaml is not bound
+    assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
+    (folder / "images" / "s1.png").write_bytes(b"\x89PNG two")
+    (folder / "storyboard.json").write_text("changed\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits")
+    assert Phase.STORYBOARD in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_downgrading_contract_does_not_keep_a_v4_storyboard_approval(
+    world: World,
+) -> None:
+    """channel.yaml is unsigned: an agent dropping `contract: 4` after the
+    approval must not shrink what the approval binds."""
+    _storyboard_world(world)
+    folder = world.clone / "videos" / VIDEO
+    yaml_path = world.clone / "channel.yaml"
+    yaml_path.write_text(yaml_path.read_text().replace("contract: 4\n", ""))
+    video_yaml = folder / "video.yaml"
+    video_yaml.write_text(video_yaml.read_text().replace("    - storyboard.json\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "back to v3")
+    (folder / "images" / "s1.png").write_bytes(b"\x89PNG two")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits image")
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def _set_contract(world: World, line: str | None, message: str) -> None:
+    yaml_path = world.clone / "channel.yaml"
+    kept = [
+        row
+        for row in yaml_path.read_text().splitlines()
+        if not row.startswith("contract:")
+    ]
+    if line is not None:
+        kept.insert(kept.index("format: 1") + 1, line)
+    yaml_path.write_text("\n".join(kept) + "\n")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", message)
+
+
+def _edit_image(world: World) -> None:
+    (world.clone / "videos" / VIDEO / "images" / "s1.png").write_bytes(b"\x89PNG two")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent edits image")
+
+
+def test_downgrade_keeps_binding_when_storyboard_commit_predates_opt_in(
+    world: World,
+) -> None:
+    commit = _storyboard_world(world, contract=None)
+    _set_contract(world, "contract: 4", "opt in to v4")
+    pins = [fingerprint_of(world.approver)]
+    verdict = verify_approvals(world.clone, VIDEO, pins)
+    assert verdict.in_force[Phase.STORYBOARD].commit == commit
+    _set_contract(world, None, "back to v3")
+    _edit_image(world)
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_downgrade_inside_the_approved_commit_keeps_binding(world: World) -> None:
+    _storyboard_world(world)
+    _set_contract(world, None, "drop")
+    _set_contract(world, "contract: 4", "re-add")
+    _set_contract(world, None, "drop again")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_downgrade_keeps_binding_for_a_float_contract(world: World) -> None:
+    _set_contract(world, "contract: 4.0", "opt in as float")
+    _storyboard_world(world, contract=None)
+    _set_contract(world, None, "back to v3")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    assert Phase.STORYBOARD not in verify_approvals(world.clone, VIDEO, pins).in_force
+
+
+def test_v4_declared_through_a_symlinked_channel_yaml_still_binds(
+    world: World,
+) -> None:
+    conf = world.clone / "conf"
+    conf.mkdir()
+    target = conf / "ch.yaml"
+    text = (world.clone / "channel.yaml").read_text()
+    target.write_text(text.replace("format: 1\n", "format: 1\ncontract: 4\n", 1))
+    (world.clone / "channel.yaml").unlink()
+    (world.clone / "channel.yaml").symlink_to("conf/ch.yaml")
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "symlinked channel.yaml")
+    _storyboard_world(world, contract=None)
+    ran_v4 = channel_contract(load_channel_repo(world.clone).channel) == 4
+    target.write_text(target.read_text().replace("contract: 4\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "drop in target")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    in_force = verify_approvals(world.clone, VIDEO, pins).in_force
+    assert not (ran_v4 and Phase.STORYBOARD in in_force)
+
+
+def test_v4_declared_in_a_case_variant_channel_yaml_still_binds(
+    world: World,
+) -> None:
+    if not (world.clone / "CHANNEL.YAML").exists():
+        pytest.skip("case-sensitive file system")
+    text = (world.clone / "channel.yaml").read_text()
+    git(world.clone, "rm", "-q", "channel.yaml")
+    upper = world.clone / "Channel.yaml"
+    upper.write_text(text.replace("format: 1\n", "format: 1\ncontract: 4\n", 1))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "Channel.yaml v4")
+    _storyboard_world(world, contract=None)
+    ran_v4 = channel_contract(load_channel_repo(world.clone).channel) == 4
+    upper.write_text(upper.read_text().replace("contract: 4\n", ""))
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "drop")
+    _edit_image(world)
+    pins = [fingerprint_of(world.approver)]
+    in_force = verify_approvals(world.clone, VIDEO, pins).in_force
+    assert not (ran_v4 and Phase.STORYBOARD in in_force)
+
+
+def test_contract_needs_a_regular_channel_yaml(tmp_path: Path) -> None:
+    (tmp_path / "real.yaml").write_text(
+        "format: 1\ncontract: 4\nprefix: c\nid: c\nname: C\n"
+    )
+    (tmp_path / "channel.yaml").symlink_to("real.yaml")
+    repo = load_channel_repo(tmp_path)
+    assert channel_contract(repo.channel) == 3
+    assert any(i.reason == "channel.yaml is a symlink" for i in repo.issues)

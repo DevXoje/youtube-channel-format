@@ -21,16 +21,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from pydantic import TypeAdapter
+
+from channel_format.checks import bound_files
+from channel_format.contract import channel_contract
+from channel_format.files import FileRuleError, check_bound, tree_collisions
 from channel_format.gitcmd import GitError, GitRun, git_output, run_git
 from channel_format.repo import (
+    PHASES,
     VIDEOS_DIR,
     Approval,
+    ChannelRepo,
+    ContractVersion,
     Decision,
     Phase,
     Video,
     load_channel_repo,
 )
 from channel_format.signing import active_approvals, split_by_history
+from channel_format.yaml_subset import parse_yaml
 
 PRINCIPAL: Final = "channel-approver"
 """Principal of approver keys in the signers file (ADR-0002)."""
@@ -201,13 +210,89 @@ def _signer_fingerprint(clone: Path, commit: str, signers: Path) -> str | None:
     return None
 
 
-def _deliverable_commits(clone: Path, video: Video) -> dict[Phase, str]:
-    """The last commit touching each phase's deliverables; empty without Git."""
+_CONTRACT: Final = TypeAdapter(ContractVersion)
+
+
+def _contract_at(clone: Path, commit: str) -> int:
+    """`contract` of `channel.yaml` at `commit`, judged like `Channel` does;
+    3 when absent, invalid or unreadable."""
+    try:
+        text = git_output(clone, "show", f"{commit}:channel.yaml")
+        value = parse_yaml(text).get("contract", 3)
+        return int(_CONTRACT.validate_python(value))
+    except (GitError, ValueError):
+        return 3
+
+
+def _bound_contract(clone: Path, repo: ChannelRepo) -> int:
+    """4 when `channel.yaml` declares contract 4 at HEAD or at any earlier
+    commit. `channel.yaml` is unsigned, so once a channel opted in to v4 an
+    agent dropping `contract` must not shrink what an approval binds (ADR-0005)."""
+    if channel_contract(repo.channel) >= 4:
+        return 4
+    history = git_output(
+        clone, "log", "--full-history", "--format=%H", "HEAD", "--", "channel.yaml"
+    )
+    commits = history.split()
+    return max((_contract_at(clone, c) for c in commits), default=3)
+
+
+def tree_entries(clone: Path) -> list[str]:
+    """Every file path of the Git tree at HEAD, relative to the repo root."""
+    tree = git_output(
+        clone, "ls-tree", "-r", "--name-only", "-z", "HEAD", errors="surrogateescape"
+    )
+    return [path for path in tree.split("\0") if path]
+
+
+def _deliverable_commits(
+    clone: Path,
+    repo: ChannelRepo,
+    video: Video,
+    approved: Iterable[Phase],
+    problems: list[str],
+) -> dict[Phase, str]:
+    """The last commit touching each phase's bound files; empty without Git.
+
+    Each phase listed in `video.yaml` or `approved` binds `checks.bound_files`:
+    its listing and the fixed files its checks read, so an unsigned listing
+    never unbinds what the checks read (ADR-0005); `video.yaml` is not bound,
+    so advancing the phase expires nothing. A phase with no bound file gets no
+    commit. On contract 4 (`_bound_contract`) the storyboard binds
+    `storyboard.json` and `images/`.
+
+    The bound files follow the rule the checks read by (`files`): a symlink, a
+    name variant or anything but regular files below a bound path leaves the
+    phase without a commit, so no approval of it is in force. So does an entry
+    of the Git tree at HEAD that folds onto a bound path or one of its folders
+    (such as `videoſ/<id>/script.md`): a case-insensitive checkout would show
+    its content under the bound name while the binding watches another path.
+    """
     if not (clone / ".git").exists():
         return {}
+    contract = _bound_contract(clone, repo)
+    folder = clone / VIDEOS_DIR / video.id
+    entries = tree_entries(clone)
     commits: dict[Phase, str] = {}
-    for phase, names in video.deliverables.items():
-        paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in names]
+    phases = {*video.deliverables, *approved}
+    for phase in [p for p in PHASES if p in phases]:
+        bound = bound_files(folder, video, phase, contract)
+        if not bound:
+            # `git log --` with no path would name HEAD: nothing is approved.
+            continue
+        try:
+            for name in bound:
+                check_bound(folder, name)
+        except FileRuleError as error:
+            problems.append(f"{phase.value}: {error}")
+            continue
+        bound_paths = [f"{VIDEOS_DIR}/{video.id}/{name}" for name in bound]
+        collisions = tree_collisions(entries, bound_paths)
+        if collisions:
+            problems.extend(f"{phase.value}: {found}" for found in collisions)
+            continue
+        # Literal pathspecs: a bound name is a path, never a pattern.
+        paths = [f":(literal){path}" for path in bound_paths]
         commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
         if commit.strip():
             commits[phase] = commit.strip()
@@ -250,8 +335,10 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
             video.approvals,
             lambda commit: _signer_fingerprint(clone, commit, signers) in trusted,
         )
+    approved = {r.phase for r in split.records if r.decision is Decision.APPROVED}
     verdict.in_force = active_approvals(
-        split.records, _deliverable_commits(clone, video)
+        split.records,
+        _deliverable_commits(clone, repo, video, approved, verdict.problems),
     )
     verdict.ignored = split.unsigned
     verdict.removed = split.removed
@@ -298,5 +385,6 @@ __all__ = [
     "current_rejection",
     "fingerprint",
     "rework_reason",
+    "tree_entries",
     "verify_approvals",
 ]

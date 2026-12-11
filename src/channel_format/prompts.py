@@ -37,7 +37,10 @@ AGENT_RULES: Final = (
     "- Advance a gated phase only on a valid signed, non-expired approval, as\n"
     "  reported by `channel-format verify`; a phase without a gate is approved when\n"
     "  all its checks pass.\n"
-    "- A missing threshold is a failing check, never a default."
+    "- A missing threshold is a failing check, never a default.\n"
+    "- When you apply the owner's drafts, declare each applied draft ID in the\n"
+    "  commit message with one `Applied-Draft: <draft-id>` trailer per draft;\n"
+    "  a draft you do not declare stays pending."
 )
 
 _PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")

@@ -52,6 +52,7 @@ def channel(thresholds: dict[str, dict[str, object]] | None = None) -> Channel:
             "id": "c",
             "name": "C",
             "media_checks": "tool",
+            "contract": 4,
             "thresholds": FULL_THRESHOLDS if thresholds is None else thresholds,
         }
     )

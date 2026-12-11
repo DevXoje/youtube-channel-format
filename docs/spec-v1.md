@@ -20,6 +20,7 @@ Phase rules, checks, gates and transitions are the
     └── <video-id>/
         ├── video.yaml
         ├── approvals.yaml      # optional; written only by the client (life-os)
+        ├── images/             # storyboard panel images, <scene-id>.png
         └── <deliverables>      # topic.md, research.md, script.md, ...
 ```
 
@@ -48,6 +49,7 @@ as unsupported, never interpreted.
 
 ```yaml
 format: 1                  # format version of the whole repo
+contract: 4                # optional; phase contract opt-in, 3 or 4, absent = 3
 prefix: math               # short channel prefix for global video ids
 id: math-shorts
 name: Math Shorts
@@ -67,6 +69,10 @@ media_checks: manual       # manual | tool (ADR-0003)
   number is reported as `unsupported format version: <n>` and nothing else in the repo
   is read: the reader never guesses how another version is laid out.
 - `brand` and threshold names are `snake_case`.
+- `channel.yaml` must be a regular file with exactly that name (see
+  [Exact, regular files](#exact-regular-files)): a symlink or a variant such as
+  `Channel.yaml` is reported (`channel.yaml is a symlink`,
+  `channel.yaml does not match the file name Channel.yaml`) and not read.
 - `thresholds` keys must be phase IDs (below). Values are scalars: number, string or
   boolean. Which thresholds exist and what they mean is defined by the phase contract;
   missing values have no default here.
@@ -104,11 +110,44 @@ assets:                    # asset library IDs used by this video
   `rejected`.
 - Deliverables are relative paths inside the video folder. Absolute paths, `..`,
   backslashes and files that do not exist (including symlinks leading outside the
-  folder) are rejected.
+  folder) are rejected, and so is a deliverable that breaks the
+  [exact, regular file rule](#exact-regular-files) (for example
+  `deliverable script.md is a symlink`).
+
+### Exact, regular files
+
+Every file of a phase that the checks read or an approval binds (the
+deliverables of every phase, `storyboard.md`, `storyboard.json`, `images/*`) and
+`channel.yaml` must be a regular file whose path matches, byte for byte, the name
+the reader asks for, which is the name Git records: each part of the path must be
+a directory entry with exactly that name, so a case-insensitive file system never
+opens `Storyboard.md` for `storyboard.md`, and no part may be a symlink. A file
+that breaks the rule is refused with `<path> is a symlink`,
+`<path> does not match the file name <actual>` (a case or Unicode-form variant)
+or `<path> is not a regular file`. The reader, the checks and `verify` all use
+one helper (`channel_format.files`), so what is read and what is bound are
+always the same files; `verify` leaves a phase whose bound files break the rule
+with no approval in force and lists `<phase>: <problem>` in `problems`.
+The disk alone cannot show every variant: on a case-insensitive file system two
+Git tree entries that fold to one name (`images/` and `imageſ/`; `ſ` casefolds
+to `s`) share one directory entry, holding the content of either. `verify`
+therefore also reads the Git tree at `HEAD` from the repo root and, part by
+part, folds (case and Unicode form) every entry against each bound path and its
+folders (`videos`, `videos/<id>`, ...): an entry other than exactly that path,
+such as `videoſ/<id>/script.md` or `videos/<id>/imageſ/s1.png`, leaves the
+phase with no approval in force with `<phase>: tree entry <entry> collides with
+<path>`. A folding video folder is a folder of every phase's bound paths, so it
+affects every phase. `check` reads the working tree, but with `.git` it folds
+the same way the Git tree at `HEAD` against every file the checked phase reads
+(`channel.yaml`, `video.yaml`, the phase's bound files and, for
+`topic_selection`, the other videos' `topic.md`): a collision fails the video with
+`"problem": "tree entry <entry> collides with <path>"` (several joined by `; `).
+Without `.git` it runs no Git command. The binding alone decides whether an
+approval counts.
 - Assets are referenced only by library ID, never by path.
 - Unknown keys are rejected.
 
-## Deliverable formats (phase contract v3)
+## Deliverable formats (phase contract v4)
 
 Each phase writes its deliverables in the video folder with these names and formats;
 the phase checks read them ([phase-checks.md](phase-checks.md)). A missing or
@@ -120,7 +159,7 @@ malformed deliverable fails the checks that read it.
 | `research` | `research.md` |
 | `script` | `script.md` |
 | `script_review` | `review.md` |
-| `storyboard` | `storyboard.md` |
+| `storyboard` | `storyboard.md`, `storyboard.json`, `images/<scene-id>.png` (optional) |
 | `media` | assets in the library, named by the storyboard scenes and `video.yaml` |
 | `narration` | `narration/<scene-id>.(wav\|mp3)`, one per storyboard scene |
 | `animation` | `renders/<scene-id>.mp4`, one per scene |
@@ -178,6 +217,36 @@ malformed deliverable fails the checks that read it.
   ## s1 (hook)
   assets: brand-logo-main, diagram-prime-sieve
   ```
+
+- Only on channels that declare `contract: 4` in `channel.yaml`
+  ([ADR-0005](adr/0005-contract-v4-storyboard.md)); a channel without it, or with
+  `contract: 3`, keeps `script_coverage` and `scene_assets` only and its storyboard
+  approval binds what those read (`script.md`, `storyboard.md`) and the
+  deliverables `video.yaml` lists ([approvals](#agent-rules)).
+  `storyboard.json` holds the panels of `storyboard.md`, in video
+  order: `{"panels": [{...}]}`. Each panel has `id` (1-64 characters of
+  `[A-Za-z0-9_-]`), `block`, `narration` (strings), `duration_s` (a positive
+  number, required on every panel) and `assets` (list of asset IDs); optional
+  `shot`, `caption`, `notes` (strings), `transition` (`cut`, `fade` or `dissolve`)
+  and `image`, which must be exactly `images/<id>.png`. Unknown keys, duplicate
+  keys, duplicate panel IDs and `NaN`/`Infinity` are rejected; the file is at most
+  1 MiB. `panels_match` passes when the panels have the same IDs, blocks, order and
+  assets as the scenes of `storyboard.md`. `panel_images` passes when every `image`
+  is a PNG of at most 5 MiB inside the video folder; `storyboard.json`, `images/`
+  and the images follow the [exact, regular file rule](#exact-regular-files), so
+  the approval binding sees every change.
+  `duration_in_range` passes when the sum of `duration_s` is within
+  `storyboard.min_duration_s`..`storyboard.max_duration_s`.
+
+  ```json
+  {"panels": [{"id": "s1", "block": "hook", "shot": "close-up",
+    "caption": "A sunflower head", "narration": "Count the spirals.",
+    "duration_s": 6.5, "transition": "cut", "image": "images/s1.png",
+    "assets": ["brand-logo-main"], "notes": ""}]}
+  ```
+
+  On contract 4 the storyboard approval also binds `storyboard.json` and every
+  file in `images/`, listed in `video.yaml` or not.
 
 - Narration: `scenes_covered` passes when every storyboard scene has a narration
   file. Duration and silences remain manual media checks. Animation:
@@ -280,12 +349,23 @@ Agents working on a channel repo follow these rules:
   reported by `channel-format verify`; a phase without a gate is approved when
   all its checks pass.
 - A missing threshold is a failing check, never a default.
+- When you apply the owner's drafts, declare each applied draft ID in the
+  commit message with one `Applied-Draft: <draft-id>` trailer per draft;
+  a draft you do not declare stays pending.
 
 An approval is valid when a commit reachable from `HEAD`, signed with a pinned key
 ([ADR-0002](adr/0002-agent-signature-trust.md)), introduced a `decision: approved`
 record for the phase, and it is not expired: its `commit` equals the last commit
-touching the phase's deliverables, and no later rejection returned the video to this
+touching the phase's bound files, and no later rejection returned the video to this
 phase or an earlier one ([phase contract](phase-contract.md#approvals-and-rollback)).
+A phase's bound files are the deliverables `video.yaml` lists for it and the
+fixed files its checks read, earlier phases' files included
+(`channel_format.checks.bound_files`); the listing can add bound files but never
+remove one. `video.yaml` itself is not bound, so advancing `phase` or `state` or
+relisting `deliverables` expires nothing; a phase with no bound file has no
+approval in force (ADR-0005).
+On a clone without `.git`, `verify` runs no Git command and lists no approval
+in force (`approvals: []`); `check` then has no signed verdicts.
 `channel_format.prompts.AGENT_RULES` holds the list above; a test keeps both equal.
 
 ## Prompts

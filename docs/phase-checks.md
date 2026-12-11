@@ -16,7 +16,10 @@
 
 Without `--video` it checks every video; without `--phase`, each video's current
 phase. It exits `1` when any check fails or the video is unknown. `issues` lists
-files the reader could not read. The library entry point is
+files the reader could not read. With `.git`, a video whose read files collide
+with a Git tree entry at `HEAD` (same name after folding case and Unicode form,
+[spec-v1.md](spec-v1.md#exact-regular-files)) fails with
+`"problem": "tree entry <entry> collides with <path>"`. The library entry point is
 `channel_format.checks.run_checks`.
 
 Every check reads its thresholds from `channel.yaml`. A missing threshold fails the
@@ -42,12 +45,16 @@ Thresholds are still required in every mode.
 
 ## Format checks
 
-These checks read the deliverable formats of contract v3
-([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v3)) from fixed names
+These checks read the deliverable formats of contract v4
+([spec-v1.md](spec-v1.md#deliverable-formats-phase-contract-v4)) from fixed names
 in the video folder and run no external tool. A missing deliverable fails with
 `missing <file>`, a malformed one with its reason (for example
 `topic.md has no frontmatter`, `scene s1 has no assets line`), a path leaving the
-video folder with `<path> is outside the video folder`.
+video folder with `<path> is outside the video folder`. Every file read (and every
+file handed to `ffprobe`/`ffmpeg`) must be a regular file with exactly its name
+([spec-v1.md](spec-v1.md#exact-regular-files)): otherwise the check fails with
+`<path> is a symlink`, `<path> does not match the file name <actual>` or
+`<path> is not a regular file`.
 
 | Phase | Check | Reads | Fails with |
 |---|---|---|---|
@@ -60,6 +67,9 @@ video folder with `<path> is outside the video folder`.
 | `script_review` | `no_blocking_findings` | `review.md` | `<n> blocking findings` |
 | `storyboard` | `script_coverage` | `storyboard.md`, `script.md` | `blocks without a scene`, `scenes for unknown blocks`, `scenes do not follow the script order` |
 | `storyboard` | `scene_assets` | `storyboard.md`, `AssetLibrary` | `unresolved assets: <ids>` |
+| `storyboard` | `panels_match` (contract 4) | `storyboard.json`, `storyboard.md` | `missing storyboard.json`, `storyboard.json has <n> panels, storyboard.md has <m> scenes`, `panel <n> is <id> (<block>), storyboard.md has <id> (<block>)`, `panel <id> assets <ids> differ from storyboard.md: <ids>`, or the format error of `storyboard.json` |
+| `storyboard` | `panel_images` (contract 4) | `storyboard.json`, `images/<scene-id>.png` | `missing images/<id>.png`, `images/<id>.png is not a PNG`, `images/<id>.png is larger than 5242880 bytes` |
+| `storyboard` | `duration_in_range` (contract 4) | `storyboard.json` `duration_s` sum | `duration <s>s outside <min>-<max>s` |
 | `media` | `assets_resolve` | `storyboard.md` scenes plus `video.yaml` assets, `AssetLibrary` | `unresolved assets: <ids>` |
 | `narration` | `scenes_covered` | `storyboard.md`, `narration/<scene-id>.(wav\|mp3)` | `scenes without narration: <ids>` |
 | `post_production` | `music_licensed` | `music.yaml` | `no tracks in music.yaml` or `tracks without a license: <titles>` |
