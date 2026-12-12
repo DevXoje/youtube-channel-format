@@ -110,3 +110,8 @@ have no deterministic fixtures. The tests in `tests/test_checks.py` replace
 `ffprobe` and `ffmpeg` with canned output, so no test catches a change in the
 real tools' output format or a wrong command line. The format checks are fully
 deterministic (`tests/test_format_checks.py`).
+
+Integration tests that run the real `ffprobe` and `ffmpeg` on small generated
+fixtures are planned in #17: skipped with a warning when the tools are missing
+locally, always run in CI with a pinned ffmpeg
+([ADR-0001](adr/0001-python-uv-stack.md#consequences)).

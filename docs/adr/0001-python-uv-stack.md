@@ -21,3 +21,9 @@ consistent with life-os.
 Contributors need uv, git and gitleaks installed; `scripts/setup.sh` checks
 them. No coverage threshold yet: it is set after the first product code is
 measured.
+
+Planned in #17 (real ffmpeg integration tests for the media checks), not done
+yet: contributors will also need ffmpeg (`ffmpeg` and `ffprobe`). It stays
+optional locally: without it those tests are skipped with a warning. CI will
+install a pinned ffmpeg binary with its checksum verified, like gitleaks, so the
+tests always run there.
