@@ -22,6 +22,7 @@ __all__ = [
     "MAX_PANEL_IMAGE_BYTES",
     "MAX_STORYBOARD_JSON_BYTES",
     "TRANSITIONS",
+    "Beat",
     "FormatError",
     "Panel",
     "exists",
@@ -33,6 +34,8 @@ __all__ = [
     "findings",
     "frontmatter",
     "normalize",
+    "beats",
+    "estimated_duration_s",
     "png_size",
     "read_bytes",
     "read_text",
@@ -55,6 +58,8 @@ MAX_STORYBOARD_JSON_BYTES: Final = 1024 * 1024
 MAX_PANEL_IMAGE_BYTES: Final = 5 * 1024 * 1024
 TRANSITIONS: Final = ("cut", "fade", "dissolve")
 _REQUIRED: Final = ("id", "block", "narration", "duration_s", "assets")
+_BEAT_ID: Final = re.compile(r"b[0-9]+", re.ASCII)
+_BEAT_KEYS: Final = ("id", "block", "text", "hold_s")
 _OPTIONAL: Final = ("shot", "caption", "transition", "image", "notes")
 
 
@@ -347,3 +352,85 @@ def panels(data: bytes) -> list[Panel]:
             raise FormatError(f"duplicate panel id {item.id}")
         seen.add(item.id)
     return out
+
+
+@dataclass(frozen=True, slots=True)
+class Beat:
+    """One `script.json` beat; the file order is the video order."""
+
+    id: str
+    block: str
+    text: str
+    hold_s: float
+
+
+def _beat(item: object) -> Beat:
+    if not isinstance(item, dict):
+        raise FormatError("every beat must be an object")
+    fields: dict[str, object] = item  # pyright: ignore[reportUnknownVariableType]
+    raw_id = fields.get("id")
+    if not isinstance(raw_id, str) or not _BEAT_ID.fullmatch(raw_id):
+        raise FormatError(f"beat {str(raw_id)[:80]!r}: id must be b<number>")
+    where = f"beat {raw_id}"
+    for key in fields:
+        if key not in _BEAT_KEYS:
+            raise FormatError(f"{where}: unknown key {str(key)[:80]}")
+    for key in _BEAT_KEYS:
+        if key not in fields:
+            raise FormatError(f"{where}: missing {key}")
+    block, text, hold = fields["block"], fields["text"], fields["hold_s"]
+    if not isinstance(block, str):
+        raise FormatError(f"{where}: block must be a string")
+    if not isinstance(text, str):
+        raise FormatError(f"{where}: text must be a string")
+    if (
+        isinstance(hold, bool)
+        or not isinstance(hold, int | float)
+        or not _non_negative_finite(hold)
+    ):
+        raise FormatError(f"{where}: hold_s must be a number >= 0")
+    return Beat(raw_id, block, text, float(hold))
+
+
+def _non_negative_finite(value: float) -> bool:
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:
+        return False
+
+
+def beats(text: str) -> list[Beat]:
+    """The beats of `script.json`; unknown keys and duplicate ids raise."""
+    try:
+        document: object = json.loads(
+            text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant
+        )
+    except (ValueError, RecursionError) as error:
+        raise FormatError(f"malformed script.json: {str(error)[:120]}") from error
+    if (
+        not isinstance(document, dict)
+        or list(document) != ["beats"]  # pyright: ignore[reportUnknownArgumentType]
+        or not isinstance(document["beats"], list)
+    ):
+        raise FormatError("script.json must be an object with beats")
+    items: list[object] = document["beats"]  # pyright: ignore[reportUnknownVariableType]
+    out = [_beat(item) for item in items]
+    seen: set[str] = set()
+    for item in out:
+        if item.id in seen:
+            raise FormatError(f"duplicate beat id {item.id}")
+        seen.add(item.id)
+    return out
+
+
+def estimated_duration_s(items: list[Beat], words_per_minute: object) -> float:
+    """Seconds: each beat's whitespace-separated words / wpm * 60 + hold_s."""
+    if (
+        isinstance(words_per_minute, bool)
+        or not isinstance(words_per_minute, int | float)
+        or not _positive_finite(words_per_minute)
+    ):
+        raise FormatError("words_per_minute must be a positive number")
+    return sum(
+        len(item.text.split()) / words_per_minute * 60 + item.hold_s for item in items
+    )
