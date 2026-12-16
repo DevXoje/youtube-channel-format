@@ -21,6 +21,7 @@ from channel_format.verify import (
     PRINCIPAL,
     SIGNERS_FILE,
     fingerprint,
+    rework_reason,
     verify_approvals,
 )
 
@@ -102,6 +103,7 @@ def test_fingerprint_matches_ssh_keygen(world: World) -> None:
 def test_valid_approval_with_pinned_key_is_in_force(world: World) -> None:
     world.approve(world.approver)
     verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert verdict.signature_check is True
     assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
     assert verdict.in_force[Phase.TOPIC_SELECTION].commit == world.topic_commit
     assert verdict.trusted_keys == [fingerprint_of(world.approver)]
@@ -138,11 +140,119 @@ def test_unpinned_key_added_next_to_approver_does_not_count(world: World) -> Non
     assert verdict.unpinned_keys == [fingerprint_of(world.stranger)]
 
 
-def test_no_pins_means_no_approval_counts(world: World) -> None:
+# Signature check off without pins (ADR-0006, owner decision from life-os).
+
+
+def _commit_unsigned_approval(world: World) -> None:
+    (world.clone / SIGNERS_FILE).unlink()
+    world.write_approval()
+    git(world.clone, "commit", "-qm", "unsigned approval, no keys file")
+
+
+def test_without_pins_an_unsigned_approval_counts(world: World) -> None:
+    _commit_unsigned_approval(world)
+    verdict = verify_approvals(world.clone, VIDEO, [])
+    assert verdict.signature_check is False
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
+    assert verdict.in_force[Phase.TOPIC_SELECTION].commit == world.topic_commit
+    assert verdict.ignored == []
+    assert verdict.removed == []
+    assert verdict.trusted_keys == []
+    assert verdict.unpinned_keys == []
+    assert verdict.problems == []
+
+
+def test_without_pins_a_signed_approval_counts_too(world: World) -> None:
     world.approve(world.approver)
     verdict = verify_approvals(world.clone, VIDEO, [])
-    assert verdict.in_force == {}
+    assert set(verdict.in_force) == {Phase.TOPIC_SELECTION}
     assert verdict.trusted_keys == []
+
+
+def test_without_pins_an_uncommitted_record_does_not_count(world: World) -> None:
+    world.write_approval()
+    verdict = verify_approvals(world.clone, VIDEO, [])
+    assert verdict.in_force == {}
+    assert len(verdict.ignored) == 1
+
+
+def test_without_pins_an_approval_still_expires_when_its_file_changes(
+    world: World,
+) -> None:
+    _commit_unsigned_approval(world)
+    topic = world.clone / "videos" / VIDEO / "topic.md"
+    topic.write_text(topic.read_text() + "\nedited\n")
+    git(world.clone, "commit", "-qam", "edit topic")
+    verdict = verify_approvals(world.clone, VIDEO, [])
+    assert verdict.in_force == {}
+    assert verdict.ignored == []
+
+
+def test_without_pins_an_unsigned_rejection_gives_the_rework_reason(
+    world: World,
+) -> None:
+    (world.clone / SIGNERS_FILE).unlink()
+    world.write_approval()
+    with (world.clone / APPROVALS).open("a") as handle:
+        handle.write(
+            "  - phase: topic_selection\n"
+            "    decision: rejected\n"
+            "    return_to: topic_selection\n"
+            "    approver: owner-sub\n"
+            f"    commit: {world.topic_commit}\n"
+            '    at: "2026-12-03T10:00:00Z"\n'
+            "    reason: Pick a narrower topic.\n"
+        )
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "unsigned rejection")
+    verdict = verify_approvals(world.clone, VIDEO, [])
+    assert verdict.in_force == {}
+    assert verdict.rejection is not None
+    assert rework_reason(verdict) == "Pick a narrower topic."
+
+
+def test_cli_without_pins_prints_unsigned_approvals(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit_unsigned_approval(world)
+    code = main(["verify", str(world.clone), "--video", VIDEO], environ={})
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "signature_check": False,
+        "approvals": [
+            {
+                "phase": "topic_selection",
+                "approver": "owner-sub",
+                "commit": world.topic_commit,
+                "at": "2026-12-02T10:00:00Z",
+            }
+        ],
+        "rejection": None,
+        "ignored": [],
+        "removed": [],
+        "trusted_keys": [],
+        "unpinned_keys": [],
+        "problems": [],
+    }
+
+
+def test_verify_help_says_the_signature_check_needs_a_pin(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        main(["verify", "--help"], environ={})
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "Without pins the signature check is off" in help_text
+    assert "ADR-0006" in help_text
+
+
+def test_a_pin_turns_the_signature_check_on(world: World) -> None:
+    _commit_unsigned_approval(world)
+    verdict = verify_approvals(world.clone, VIDEO, [fingerprint_of(world.approver)])
+    assert verdict.signature_check is True
+    assert verdict.in_force == {}
     assert len(verdict.ignored) == 1
 
 
@@ -306,6 +416,7 @@ def test_cli_prints_json_and_reads_pins_from_env(
     assert code == 0
     out = json.loads(capsys.readouterr().out)
     assert out == {
+        "signature_check": True,
         "approvals": [
             {
                 "phase": "topic_selection",
@@ -345,18 +456,23 @@ def test_cli_ignores_the_old_life_os_pin_variable(
         environ={"LIFEOS_AGENT_SIGNER_PINS": fingerprint_of(world.approver)},
     )
     assert code == 0
-    assert json.loads(capsys.readouterr().out)["approvals"] == []
+    out = json.loads(capsys.readouterr().out)
+    # The old variable is not read, so it does not turn the check on (ADR-0006).
+    assert out["signature_check"] is False
+    assert out["trusted_keys"] == []
 
 
-def test_cli_without_pins_reports_nothing_in_force(
+def test_cli_without_pins_counts_a_signed_approval_without_checking_it(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world.approve(world.approver)
     code = main(["verify", str(world.clone), "--video", VIDEO], environ={})
     assert code == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["approvals"] == []
-    assert len(out["ignored"]) == 1
+    assert out["signature_check"] is False
+    assert len(out["approvals"]) == 1
+    assert out["ignored"] == []
+    assert out["trusted_keys"] == []
 
 
 def test_cli_unknown_video_is_an_error(
@@ -382,11 +498,21 @@ def test_cli_missing_clone_is_unreadable_clone(
 
 def test_cli_reports_problems(world: World, capsys: pytest.CaptureFixture[str]) -> None:
     (world.clone / SIGNERS_FILE).write_text("x" * (70 * 1024))
-    code = main(["verify", str(world.clone), "--video", VIDEO], environ={})
+    env = {ENV_PINS: fingerprint_of(world.approver)}
+    code = main(["verify", str(world.clone), "--video", VIDEO], environ=env)
     assert code == 0
     out = json.loads(capsys.readouterr().out)
     assert out["approvals"] == []
     assert any("too large" in problem for problem in out["problems"])
+
+
+def test_cli_without_pins_does_not_read_the_signers_file(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (world.clone / SIGNERS_FILE).write_text("x" * (70 * 1024))
+    code = main(["verify", str(world.clone), "--video", VIDEO], environ={})
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["problems"] == []
 
 
 def test_console_script_runs(world: World) -> None:
@@ -403,7 +529,7 @@ def test_console_script_runs(world: World) -> None:
 # Attack tests requested by the owner after the independent security review.
 
 
-def test_p1_legacy_file_and_legacy_env_pin_give_nothing(
+def test_p1_legacy_file_and_legacy_env_pin_trust_no_key(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world.approve(world.approver)
@@ -416,9 +542,9 @@ def test_p1_legacy_file_and_legacy_env_pin_give_nothing(
     )
     assert code == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["approvals"] == []
+    # Neither legacy name turns the check on; no key is trusted (ADR-0006).
+    assert out["signature_check"] is False
     assert out["trusted_keys"] == []
-    assert any(LEGACY_SIGNERS_FILE in problem for problem in out["problems"])
 
 
 def test_p2_pinned_key_under_old_life_os_principal_is_not_trusted(
@@ -566,7 +692,8 @@ def test_i11_empty_pin_flag_does_not_fall_back_to_env(
     )
     assert code == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["approvals"] == []
+    # The blank flag replaces the env pins: no pin, so the check is off.
+    assert out["signature_check"] is False
     assert out["trusted_keys"] == []
 
 
@@ -646,7 +773,7 @@ def test_i11_ssh_program_via_include_is_not_used(
 
 
 @pytest.mark.parametrize("value", ["", " ", ",", ",,,", "\t", "\n", " \t,\n"])
-def test_i11_blank_pin_values_trust_nothing(
+def test_i11_blank_pin_values_trust_no_key_and_turn_the_check_off(
     world: World, capsys: pytest.CaptureFixture[str], value: str
 ) -> None:
     world.approve(world.approver)
@@ -656,7 +783,7 @@ def test_i11_blank_pin_values_trust_nothing(
     )
     assert code == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["approvals"] == []
+    assert out["signature_check"] is False
     assert out["trusted_keys"] == []
 
 

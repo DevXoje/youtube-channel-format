@@ -81,7 +81,9 @@ def test_spec_documents_every_placeholder() -> None:
 def test_spec_carries_the_agent_rules_verbatim() -> None:
     assert AGENT_RULES in SPEC.read_text(encoding="utf-8")
     assert "never write `approvals.yaml`" in AGENT_RULES
-    assert "valid signed, non-expired approval" in AGENT_RULES
+    assert "valid, non-expired approval" in AGENT_RULES
+    # Agents accept unsigned approvals by default (ADR-0006).
+    assert "signed" not in AGENT_RULES
 
 
 # --- channel template ------------------------------------------------------
@@ -94,6 +96,12 @@ def test_template_is_a_valid_empty_channel_repo() -> None:
     assert repo.videos == []
     assert (TEMPLATE / "videos").is_dir()
     assert (TEMPLATE / "README.md").is_file()
+
+
+def test_template_needs_no_allowed_signers() -> None:
+    # The signature check is off by default (ADR-0006): no key file to add.
+    assert not (TEMPLATE / ".channel-format").exists()
+    assert "allowed_signers" not in (TEMPLATE / "README.md").read_text("utf-8")
 
 
 def test_template_defines_every_threshold_the_contract_reads() -> None:

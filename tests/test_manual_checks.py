@@ -457,10 +457,20 @@ def test_never_counts_verdict_signed_by_unpinned_key(
     assert world.check(capsys, world.pin) == ALL_PENDING
 
 
-def test_never_counts_without_pins(
+def test_without_pins_unsigned_verdicts_count(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.sign(world.approver, **ALL_PASS)
+    # The signature check is off without pins (ADR-0006).
+    world.commit_unsigned(**ALL_PASS)
+    assert world.check(capsys) == ALL_PASS
+    assert main(["check", str(world.clone), "--video", VIDEO], environ={}) == 0
+    capsys.readouterr()
+
+
+def test_without_pins_uncommitted_verdicts_stay_pending(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.write(world.approvals_text(**ALL_PASS))
     assert world.check(capsys) == ALL_PENDING
 
 
@@ -569,16 +579,29 @@ def test_signed_rejection_expires_verdicts(
     assert world.check(capsys, world.pin) == ALL_PENDING
 
 
-@pytest.mark.parametrize("flag", ["", "   ", ",", "SHA256:nope"])
-def test_pin_flag_overrides_env_and_blank_fails_closed(
-    world: World, capsys: pytest.CaptureFixture[str], flag: str
+def test_pin_flag_overrides_env_and_an_unknown_pin_fails_closed(
+    world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world.sign(world.approver, **ALL_PASS)
     env = {"CHANNEL_FORMAT_SIGNER_PINS": world.pin}
-    argv = ["check", str(world.clone), "--video", VIDEO, "--pin", flag]
+    argv = ["check", str(world.clone), "--video", VIDEO, "--pin", "SHA256:nope"]
     assert main(argv, environ=env) == 1
     [result] = json.loads(capsys.readouterr().out)["results"]
     assert all(c["pending"] and not c["passed"] for c in result["checks"])
+
+
+@pytest.mark.parametrize("flag", ["", "   ", ","])
+def test_blank_pin_flag_overrides_env_and_turns_the_check_off(
+    world: World, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    # A blank flag still replaces the env pins; with no pin the signature
+    # check is off (ADR-0006), so the unsigned verdicts count.
+    world.commit_unsigned(**ALL_PASS)
+    env = {"CHANNEL_FORMAT_SIGNER_PINS": world.pin}
+    argv = ["check", str(world.clone), "--video", VIDEO, "--pin", flag]
+    assert main(argv, environ=env) == 0
+    [result] = json.loads(capsys.readouterr().out)["results"]
+    assert all(c["passed"] for c in result["checks"])
 
 
 def test_phase_override_does_not_reuse_export_verdicts(

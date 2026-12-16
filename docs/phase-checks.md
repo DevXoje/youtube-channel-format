@@ -31,11 +31,12 @@ check before anything runs: `missing threshold in channel.yaml: <phase>.<name>`.
 ([ADR-0003](adr/0003-manual-media-checks.md)):
 
 - `manual`: the result is the owner's verdict in the phase's approval, read only
-  from a signed, in-force approval as `channel-format verify` reports it, with the
-  same pins (`--pin` or `CHANNEL_FORMAT_SIGNER_PINS`). `pass` passes; `fail`
-  fails with `owner verdict: fail` plus `: <note>`; no verdict (including no
-  pins, an unsigned, unpinned or expired approval) is `pending: true`, reason
-  `waiting for owner verdict`, and never passes.
+  from an in-force approval as `channel-format verify` reports it, with the
+  same pins (`--pin` or `CHANNEL_FORMAT_SIGNER_PINS`; without pins the signature
+  check is off, [ADR-0006](adr/0006-unsigned-approvals.md)). `pass` passes; `fail`
+  fails with `owner verdict: fail` plus `: <note>`; no verdict (including an
+  uncommitted or expired approval and, with pins, an unsigned or unpinned one)
+  is `pending: true`, reason `waiting for owner verdict`, and never passes.
 - `tool`: disabled for now; each media check fails with `tool mode is disabled`
   and no tool runs. The tool implementations below are kept for when it is
   enabled (`run_checks(..., tools_enabled=True)`, tests only).
