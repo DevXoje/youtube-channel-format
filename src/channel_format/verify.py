@@ -1,4 +1,9 @@
-"""Agent-side verification of approval signatures (ADR-0002, life-os ADR-0006).
+"""Agent-side verification of approvals (ADR-0002, ADR-0006, life-os ADR-0006).
+
+The signature check is off unless the agent is given at least one pin
+(ADR-0006): then every record a commit reachable from `HEAD` introduced
+counts, with the same history and expiry rules, and the signers file is not
+read. With pins, the rest of this docstring applies.
 
 A channel repo carries the approvers' public signing keys at
 `.channel-format/allowed_signers`, but agents can push to it, so the file is
@@ -38,7 +43,7 @@ from channel_format.repo import (
     Video,
     load_channel_repo,
 )
-from channel_format.signing import active_approvals, split_by_history
+from channel_format.signing import SignedApprovals, active_approvals, split_by_history
 from channel_format.yaml_subset import parse_yaml
 
 PRINCIPAL: Final = "channel-approver"
@@ -60,6 +65,8 @@ _GOOD: Final = re.compile(
 class AgentVerdict:
     """What an agent may rely on, and what it must ignore."""
 
+    signature_check: bool = False
+    """True when pins were given, so only records signed by a pinned key count."""
     in_force: dict[Phase, Approval] = field(default_factory=lambda: {})
     rejection: Approval | None = None
     """The current signed rejection: the latest trusted record, if a rejection."""
@@ -299,8 +306,39 @@ def _deliverable_commits(
     return commits
 
 
+def _signed_split(
+    clone: Path, video: Video, pinned: set[str], verdict: AgentVerdict
+) -> SignedApprovals | None:
+    """Records introduced by commits signed with a pinned key; None when no
+    pinned key is in the signers file (fail closed)."""
+    text = _read_signers(clone, verdict.problems)
+    trusted_lines: list[str] = []
+    for key, key_type, blob in _approver_keys(text, verdict.problems):
+        if key in pinned:
+            if key not in verdict.trusted_keys:
+                verdict.trusted_keys.append(key)
+                trusted_lines.append(f'{PRINCIPAL} namespaces="git" {key_type} {blob}')
+        elif key not in verdict.unpinned_keys:
+            verdict.unpinned_keys.append(key)
+    if not trusted_lines:
+        return None
+    with tempfile.TemporaryDirectory() as scratch:
+        signers = Path(scratch) / "allowed_signers"
+        signers.write_text("\n".join(trusted_lines) + "\n", encoding="utf-8")
+        trusted = set(verdict.trusted_keys)
+        return split_by_history(
+            clone,
+            video.id,
+            video.approvals,
+            lambda commit: _signer_fingerprint(clone, commit, signers) in trusted,
+        )
+
+
 def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVerdict:
-    """The approvals in force for one video, trusting only pinned keys.
+    """The approvals in force for one video.
+
+    Without pins the signature check is off: every record a commit introduced
+    counts (ADR-0006). With pins, only records signed by a pinned key count.
 
     Raises `FileNotFoundError` for a missing clone, `KeyError` for an unknown
     video and `GitError` when history cannot be read.
@@ -312,29 +350,14 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
     if video is None:
         raise KeyError(video_id)
     pinned = {pin.strip() for pin in pins if pin.strip()}
-    verdict = AgentVerdict()
-    text = _read_signers(clone, verdict.problems)
-    trusted_lines: list[str] = []
-    for key, key_type, blob in _approver_keys(text, verdict.problems):
-        if key in pinned:
-            if key not in verdict.trusted_keys:
-                verdict.trusted_keys.append(key)
-                trusted_lines.append(f'{PRINCIPAL} namespaces="git" {key_type} {blob}')
-        elif key not in verdict.unpinned_keys:
-            verdict.unpinned_keys.append(key)
-    if not trusted_lines:
-        verdict.ignored = list(video.approvals)
-        return verdict
-    with tempfile.TemporaryDirectory() as scratch:
-        signers = Path(scratch) / "allowed_signers"
-        signers.write_text("\n".join(trusted_lines) + "\n", encoding="utf-8")
-        trusted = set(verdict.trusted_keys)
-        split = split_by_history(
-            clone,
-            video_id,
-            video.approvals,
-            lambda commit: _signer_fingerprint(clone, commit, signers) in trusted,
-        )
+    verdict = AgentVerdict(signature_check=bool(pinned))
+    if pinned:
+        split = _signed_split(clone, video, pinned, verdict)
+        if split is None:
+            verdict.ignored = list(video.approvals)
+            return verdict
+    else:
+        split = split_by_history(clone, video_id, video.approvals, lambda _: True)
     approved = {r.phase for r in split.records if r.decision is Decision.APPROVED}
     verdict.in_force = active_approvals(
         split.records,

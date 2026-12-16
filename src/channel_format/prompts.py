@@ -34,7 +34,7 @@ AGENT_RULES: Final = (
     "- Write only `video.yaml` (`phase`, `state`, `deliverables`, `assets`) and the\n"
     "  deliverable files of the phase you work on.\n"
     "- Agents never write `approvals.yaml` or anything under `.channel-format/`.\n"
-    "- Advance a gated phase only on a valid signed, non-expired approval, as\n"
+    "- Advance a gated phase only on a valid, non-expired approval, as\n"
     "  reported by `channel-format verify`; a phase without a gate is approved when\n"
     "  all its checks pass.\n"
     "- A missing threshold is a failing check, never a default.\n"

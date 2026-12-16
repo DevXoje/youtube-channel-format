@@ -13,7 +13,7 @@ deliverable fails the check with its reason.
 
 Media checks run in the mode `channel.yaml` selects with `media_checks`
 (ADR-0003): `manual` takes the owner's verdicts, which the caller must read
-only from a signed, in-force approval (`verify_approvals`), and a check with
+only from an in-force approval (`verify_approvals`), and a check with
 no verdict is pending; `tool` is disabled for now; no mode fails. The tool
 path stays behind `tools_enabled` until a later issue enables it.
 """
@@ -552,7 +552,7 @@ def run_checks(
     `others` are the channel's videos, stored next to `folder`; `not_duplicate`
     compares against their `topic.md`.
 
-    `verdicts` must come from the phase's signed, in-force approval only.
+    `verdicts` must come from the phase's in-force approval only (`verify`).
     """
     run = _Run(folder, video, phase, library, tools, others)
     mode = channel.media_checks if channel else None

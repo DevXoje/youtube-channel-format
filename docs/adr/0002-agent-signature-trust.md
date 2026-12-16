@@ -5,6 +5,10 @@ Status: accepted (issue #6, part of #1). Ports life-os
 and the fixes of life-os PR #70. The trust model is **unchanged**; only the
 owner of the code, the command name and the key file path change.
 
+Superseded in part by [ADR-0006](0006-unsigned-approvals.md): the signature
+check is off unless at least one pin is given; with pins, this ADR applies
+unchanged.
+
 ## Context
 
 life-os ships `lifeos-verify-approvals` (`lifeos.channels.agent_verify`) and

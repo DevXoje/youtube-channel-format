@@ -11,7 +11,7 @@ Phase rules, checks, gates and transitions are the
 ```text
 <channel repo>/
 ├── .channel-format/
-│   └── allowed_signers     # optional; approver public keys, written only by the owner
+│   └── allowed_signers     # optional; approver public keys, read only with pins (ADR-0006)
 ├── channel.yaml
 ├── prompts/                  # one prompt per phase, see Prompts
 │   ├── <phase>.md
@@ -79,7 +79,7 @@ media_checks: manual       # manual | tool (ADR-0003)
 - `media_checks` selects how the media checks (`narration.duration_in_range`,
   `narration.no_long_silences`, `export.resolution`, `export.codec`,
   `export.duration_in_range`, `post_production.audio_levels`) run: `manual` (the
-  owner's signed verdict, see `approvals.yaml`) or `tool` (ffprobe/ffmpeg,
+  owner's verdict, see `approvals.yaml`) or `tool` (ffprobe/ffmpeg,
   disabled for now: those checks fail with `tool mode is disabled`). It has no
   default: without it they fail with `missing media_checks in channel.yaml`. In
   `manual` mode `narration` and `export` are gated ([phase contract](phase-contract.md)).
@@ -294,8 +294,9 @@ records:
 on approval, non-empty after trimming, at most 500 characters. Several lines are
 written as a double-quoted string with `\n` (the YAML subset has no block
 scalars); newline and tab are the only control characters allowed (no ANSI
-escapes). Like every field, it is part of the record and counts only if a signed
-commit introduced the record whole (ADR-0002/0004). Rejections written before
+escapes). Like every field, it is part of the record and counts only if a commit
+introduced the record whole, signed by a pinned key when the signature check is
+on (ADR-0002/0004/0006). Rejections written before
 `reason` existed are still read; `validate` and `check` report each one as
 `records.<n>: a rejection needs reason`, and no reason is ever guessed.
 
@@ -319,23 +320,36 @@ channel runs them in `manual` mode ([ADR-0003](adr/0003-manual-media-checks.md))
 - `checks` is allowed only on `decision: approved` records, and its keys must be
   media checks of the record's phase.
 - A verdict is part of its record: it counts only while the record is a valid
-  approval (below), that is, signed whole by a pinned key and in force. A record
-  edited later (a verdict changed or added) is a different record and counts only
-  if its own commit is signed. A media check with no counted verdict is
+  approval (below), that is, introduced whole by a commit (signed by a pinned key
+  when the signature check is on) and in force. A record edited later (a verdict
+  changed or added) is a different record and counts only through its own
+  commit. A media check with no counted verdict is
   `pending`, never passing.
 
-## `.channel-format/allowed_signers`
+## Signature check and `.channel-format/allowed_signers`
 
-Reserved for format-level metadata; agents must not write `.channel-format/`.
-The file is a Git allowed-signers file with one line per approver public key,
-principal `channel-approver`, `namespaces="git"`. It is a convenience copy, never
-the trust root: `channel-format verify <repo> --video ID --pin SHA256:…` (or
-`CHANNEL_FORMAT_SIGNER_PINS`) uses only keys whose fingerprint is pinned, and with
-none no approval counts. Its JSON also has `rejection`: the current signed
-rejection (`phase`, `return_to`, `approver`, `at`, `reason`), that is, the latest
-counted record when it is a rejection, else `null`; a current rejection without
-`reason` is listed in `problems`. Trust model, limits and migration from
-`.lifeos/allowed_signers`: [ADR-0002](adr/0002-agent-signature-trust.md).
+The signature check of approvals is **off by default**
+([ADR-0006](adr/0006-unsigned-approvals.md)): `channel-format verify <repo>
+--video ID` with no pin counts every record that a commit reachable from `HEAD`
+introduced, with the same history and expiry rules, and reads no key file. A
+channel repo needs no `.channel-format/allowed_signers`. The JSON says
+`"signature_check": false`.
+
+Giving at least one pin (`--pin SHA256:…` or `CHANNEL_FORMAT_SIGNER_PINS`) turns
+the check on (`"signature_check": true`): only records introduced by a commit
+signed with a pinned key count. The keys come from
+`.channel-format/allowed_signers`, reserved for format-level metadata (agents
+must not write `.channel-format/`): a Git allowed-signers file with one line per
+approver public key, principal `channel-approver`, `namespaces="git"`. It is a
+convenience copy, never the trust root: only keys whose fingerprint is pinned are
+used, and with none (no file, every key unpinned) no approval counts. Trust
+model, limits and migration from `.lifeos/allowed_signers`:
+[ADR-0002](adr/0002-agent-signature-trust.md).
+
+In both modes the JSON also has `rejection`: the current rejection (`phase`,
+`return_to`, `approver`, `at`, `reason`), that is, the latest counted record
+when it is a rejection, else `null`; a current rejection without `reason` is
+listed in `problems`.
 
 ## Agent rules
 
@@ -345,7 +359,7 @@ Agents working on a channel repo follow these rules:
 - Write only `video.yaml` (`phase`, `state`, `deliverables`, `assets`) and the
   deliverable files of the phase you work on.
 - Agents never write `approvals.yaml` or anything under `.channel-format/`.
-- Advance a gated phase only on a valid signed, non-expired approval, as
+- Advance a gated phase only on a valid, non-expired approval, as
   reported by `channel-format verify`; a phase without a gate is approved when
   all its checks pass.
 - A missing threshold is a failing check, never a default.
@@ -353,9 +367,10 @@ Agents working on a channel repo follow these rules:
   commit message with one `Applied-Draft: <draft-id>` trailer per draft;
   a draft you do not declare stays pending.
 
-An approval is valid when a commit reachable from `HEAD`, signed with a pinned key
-([ADR-0002](adr/0002-agent-signature-trust.md)), introduced a `decision: approved`
-record for the phase, and it is not expired: its `commit` equals the last commit
+An approval is valid when a commit reachable from `HEAD` introduced a
+`decision: approved` record for the phase (that commit signed with a pinned key
+only when the signature check is on, [ADR-0002](adr/0002-agent-signature-trust.md),
+[ADR-0006](adr/0006-unsigned-approvals.md)), and it is not expired: its `commit` equals the last commit
 touching the phase's bound files, and no later rejection returned the video to this
 phase or an earlier one ([phase contract](phase-contract.md#approvals-and-rollback)).
 A phase's bound files are the deliverables `video.yaml` lists for it and the
@@ -365,7 +380,7 @@ remove one. `video.yaml` itself is not bound, so advancing `phase` or `state` or
 relisting `deliverables` expires nothing; a phase with no bound file has no
 approval in force (ADR-0005).
 On a clone without `.git`, `verify` runs no Git command and lists no approval
-in force (`approvals: []`); `check` then has no signed verdicts.
+in force (`approvals: []`); `check` then has no verdicts.
 `channel_format.prompts.AGENT_RULES` holds the list above; a test keeps both equal.
 
 ## Prompts
@@ -386,7 +401,7 @@ allowed). The client fills them:
 | `{{deliverables}}` | the phase's deliverables from the phase contract |
 | `{{thresholds}}` | the phase's thresholds from `channel.yaml` |
 | `{{failing_checks}}` | checks that failed on the last run, with their reasons |
-| `{{rework_reason}}` | the signed `reason` of the current rejection (rework prompt); `channel_format.verify.rework_reason(verdict)`, `None` when there is none to give |
+| `{{rework_reason}}` | the `reason` of the current rejection (rework prompt); `channel_format.verify.rework_reason(verdict)`, `None` when there is none to give |
 | `{{agent_rules}}` | the agent rules above |
 
 Values are inserted as is: `{{…}}` text inside a value, such as a `reason`, stays
