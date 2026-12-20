@@ -11,6 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from channel_format import formats
 from channel_format.checks import read_paths, run_checks
 from channel_format.contract import channel_contract, spec
 from channel_format.files import FileRuleError, tree_collisions
@@ -106,7 +107,30 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     validate.add_argument("repo", type=Path, help="channel repo clone")
+    script_md = commands.add_parser(
+        "script-md",
+        description=(
+            "Generate script.md from script.json in a video folder (contract 5): "
+            "a ## <block> heading each time the block changes, then each beat's "
+            "text as a paragraph. script.md is never edited by hand; the "
+            "script_md_matches check fails when it differs from this output. "
+            "Exit 1, writing nothing, when script.json is malformed."
+        ),
+    )
+    script_md.add_argument("folder", type=Path, help="video folder")
     return parser
+
+
+def _script_md(folder: Path) -> int:
+    try:
+        text = formats.script_markdown(
+            formats.beats(formats.read_text(folder, "script.json"))
+        )
+    except formats.FormatError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    (folder / "script.md").write_text(text, encoding="utf-8")
+    return 0
 
 
 def _validate(clone: Path) -> int:
@@ -250,6 +274,8 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     env = os.environ if environ is None else environ
+    if args.command == "script-md":
+        return _script_md(args.folder)
     if args.command == "validate":
         return _validate(args.repo)
     if args.command == "check":

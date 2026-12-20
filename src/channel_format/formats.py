@@ -42,6 +42,7 @@ __all__ = [
     "read_yaml",
     "scenes",
     "script_blocks",
+    "script_markdown",
     "script_words",
     "sources",
 ]
@@ -434,3 +435,17 @@ def estimated_duration_s(items: list[Beat], words_per_minute: object) -> float:
     return sum(
         len(item.text.split()) / words_per_minute * 60 + item.hold_s for item in items
     )
+
+
+def script_markdown(items: list[Beat]) -> str:
+    """The `script.md` that `channel-format script-md` generates from the beats:
+    a `## <block>` heading each time the block changes, then each beat's text
+    as its own paragraph (contract v5)."""
+    parts: list[str] = []
+    block: str | None = None
+    for item in items:
+        if item.block != block:
+            parts.append(f"## {item.block}")
+            block = item.block
+        parts.append(item.text.strip())
+    return "\n\n".join(parts) + "\n" if parts else ""

@@ -156,7 +156,7 @@ def _inside_folder(value: str) -> str:
 type _DeliverablePath = Annotated[str, AfterValidator(_inside_folder)]
 
 
-ContractVersion = Literal[3, 4]
+ContractVersion = Literal[3, 4, 5]
 """Phase contract versions a channel can declare in `channel.yaml` (ADR-0005)."""
 
 

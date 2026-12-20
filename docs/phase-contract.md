@@ -6,7 +6,7 @@ and how a video moves between them. The data model of the channel repo is in
 [spec-v1.md](spec-v1.md), which also holds the agent rules and prompts.
 
 The contract is machine-readable:
-[`docs/contracts/phase-contract.v4.json`](contracts/phase-contract.v4.json), generated
+[`docs/contracts/phase-contract.v5.json`](contracts/phase-contract.v5.json), generated
 from `channel_format.contract.CONTRACT` (a test keeps both equal). Its `version` changes
 whenever phases, checks, thresholds or gates change; read it instead of hard-coding the
 table below.
@@ -46,9 +46,22 @@ use `channel_format.contract.checks_for(phase, channel)`.
 - Agents declare the owner's drafts they apply with `Applied-Draft:` commit
   trailers ([agent rules](spec-v1.md#agent-rules)).
 
-Versions 1, 2 and 3 stay in [`phase-contract.v1.json`](contracts/phase-contract.v1.json),
+Version 5 (#50) moves the script source to `script.json` and is opt-in the same
+way (`contract: 5`; the template starts there). Channels on 3 or 4 are unchanged.
+
+- `script.json` (beats: `id`, `block`, `text`, `hold_s`) is the script source;
+  `script.md` is generated with `channel-format script-md <video-folder>`, never
+  edited by hand.
+- `duration_in_range` and `follows_structure` read `script.json`; the duration
+  reason is in `m:ss`. New check `script_md_matches` fails when `script.md`
+  differs from the command's output.
+- The script approval also binds `script.json`: changing it expires it.
+- The storyboard prompt receives `{{owner_drafts}}` and `{{open_comments}}`.
+
+Versions 1, 2, 3 and 4 stay in [`phase-contract.v1.json`](contracts/phase-contract.v1.json),
 [`phase-contract.v2.json`](contracts/phase-contract.v2.json) and
-[`phase-contract.v3.json`](contracts/phase-contract.v3.json) for reference.
+[`phase-contract.v3.json`](contracts/phase-contract.v3.json) and
+[`phase-contract.v4.json`](contracts/phase-contract.v4.json) for reference.
 
 ## Phases
 

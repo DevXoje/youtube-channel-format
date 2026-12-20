@@ -14,7 +14,7 @@ from channel_format.checks import (
     run_checks,
 )
 from channel_format.cli import main
-from channel_format.contract import CONTRACT, CheckResult
+from channel_format.contract import CONTRACT, CheckResult, checks_for
 
 IMPLEMENTED = {
     (Phase.MEDIA, "assets_resolve"),
@@ -486,7 +486,8 @@ def test_every_contract_check_reports_a_result() -> None:
             tools=FakeTools(),
             tools_enabled=True,
         )
-        assert [r.check for r in results] == [c.id for c in item.checks]
+        expected = checks_for(item.phase, channel())
+        assert [r.check for r in results] == [c.id for c in expected]
 
 
 def test_tools_run_on_files_inside_the_video_folder() -> None:

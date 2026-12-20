@@ -26,6 +26,8 @@ PLACEHOLDERS: Final = frozenset(
         "failing_checks",
         "rework_reason",
         "agent_rules",
+        "owner_drafts",
+        "open_comments",
     }
 )
 
