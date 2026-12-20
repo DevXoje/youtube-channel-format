@@ -269,7 +269,8 @@ def deliverable_commits(
     never unbinds what the checks read (ADR-0005); `video.yaml` is not bound,
     so advancing the phase expires nothing. A phase with no bound file gets no
     commit. On contract 4 (`_bound_contract`) the storyboard binds
-    `storyboard.json` and `images/`.
+    `storyboard.json` and `images/`; on every contract animation binds
+    `renders/` and export binds `export/` (#48).
 
     The bound files follow the rule the checks read by (`files`): a symlink, a
     name variant or anything but regular files below a bound path leaves the

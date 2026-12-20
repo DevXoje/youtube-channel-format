@@ -110,13 +110,19 @@ bound files are, on contract v3 and v4 alike (ADR-0005):
   (topic_selection), `research.md`, `script.md`, `review.md` (script_review),
   `script.md` and `storyboard.md` (storyboard; on v4 also `storyboard.json` and
   `images/`), `storyboard.md` (media), `storyboard.md` and `narration/`
-  (narration), `music.yaml` and `post/final.mp4` (post_production),
+  (narration), `renders/` (animation), `export/` (export), `music.yaml` and
+  `post/final.mp4` (post_production),
   `marketing.yaml`, `thumbnail.png` and the thumbnail `marketing.yaml` names
   (marketing), `publication.yaml`; a folder covers every file below it.
 
 The listing can add bound files but never remove one: `video.yaml` is unsigned.
 `video.yaml` itself is not bound, so advancing `phase`/`state` or relisting
 expires nothing; a phase with no bound file has no approval in force.
+Animation and export bind their whole folder (#48): relisting `export/final.mp4`
+as `export/alt.mp4` keeps the approval only while nothing in `export/` changes,
+and adding, changing or deleting any file there expires it and its verdicts.
+A listed animation or export deliverable outside `renders/` or `export/` fails
+`validate` with `deliverable <path> is outside <folder>/`.
 The other videos' `topic.md`, read by `not_duplicate`, are bound by their own
 videos' approvals, not this one.
 

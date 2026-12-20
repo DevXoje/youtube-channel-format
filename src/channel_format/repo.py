@@ -191,6 +191,13 @@ MEDIA_CHECKS: Final[dict[Phase, tuple[str, ...]]] = {
 }
 """Checks that read media files; their mode comes from `media_checks` (ADR-0003)."""
 
+MEDIA_FOLDERS: Final[dict[Phase, str]] = {
+    Phase.ANIMATION: "renders",
+    Phase.EXPORT: "export",
+}
+"""The folder every approval of these phases binds, listed or not (#48); each
+listed deliverable of the phase lives below it."""
+
 
 class ManualCheck(_Strict):
     """The owner's verdict on one media check, signed with the approval."""
@@ -387,10 +394,15 @@ def _load_video(folder: Path, where: str, repo: ChannelRepo) -> None:
 
 def _check_deliverables(folder: Path, video: _VideoFile) -> None:
     """Every listed deliverable is an exact, regular file inside the folder,
-    the same rule the checks read by and verify binds by (`files`)."""
+    the same rule the checks read by and verify binds by (`files`); one of
+    animation or export lives below its bound folder (`MEDIA_FOLDERS`)."""
     real_folder = folder.resolve()
-    for paths in video.deliverables.values():
+    for phase, paths in video.deliverables.items():
+        media = MEDIA_FOLDERS.get(phase)
         for name in paths:
+            parts = PurePosixPath(name).parts
+            if media and (len(parts) < 2 or parts[0] != media):
+                raise ValueError(f"deliverable {name} is outside {media}/")
             if not (folder / name).resolve().is_relative_to(real_folder):
                 raise ValueError(f"deliverable not found: {name}")
             try:

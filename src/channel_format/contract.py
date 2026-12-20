@@ -18,6 +18,7 @@ from typing import Final
 
 from channel_format.repo import (
     MEDIA_CHECKS,
+    MEDIA_FOLDERS,
     PHASES,
     Channel,
     Phase,
@@ -153,6 +154,8 @@ _SCRIPT = ("script.md",)
 _BOARD = ("storyboard.md",)
 _PANELS = ("storyboard.json",)
 _MARKETING = ("marketing.yaml",)
+_RENDERS = (MEDIA_FOLDERS[Phase.ANIMATION],)
+_EXPORT = (MEDIA_FOLDERS[Phase.EXPORT],)
 
 _PHASES: Final[tuple[PhaseSpec, ...]] = (
     PhaseSpec(
@@ -284,6 +287,7 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
                 "synced_to_narration",
                 "renders stay in sync with the narration",
                 "max_sync_offset_ms",
+                reads=_RENDERS,
             ),
         ),
     ),
@@ -291,9 +295,9 @@ _PHASES: Final[tuple[PhaseSpec, ...]] = (
         Phase.EXPORT,
         "export/final.mp4",
         (
-            _check("resolution", "expected resolution", "resolution"),
-            _check("codec", "expected codec", "codec"),
-            _check("duration_in_range", "duration in range", *_DURATION),
+            _check("resolution", "expected resolution", "resolution", reads=_EXPORT),
+            _check("codec", "expected codec", "codec", reads=_EXPORT),
+            _check("duration_in_range", "duration in range", *_DURATION, reads=_EXPORT),
         ),
     ),
     PhaseSpec(

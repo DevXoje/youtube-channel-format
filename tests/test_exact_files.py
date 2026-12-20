@@ -296,6 +296,10 @@ class World:
             f"    commit: {commit}\n"
             '    at: "2026-12-02T10:00:00Z"\n'
         )
+        self.approve_file()
+
+    def approve_file(self) -> None:
+        """Commit `approvals.yaml` as it is, signed by the approver."""
         git(self.clone, "add", "-A")
         signed_commit(self.clone, self.key, "approve", when="2026-12-02T10:00:00+00:00")
 

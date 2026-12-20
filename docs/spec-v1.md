@@ -113,11 +113,15 @@ assets:                    # asset library IDs used by this video
   folder) are rejected, and so is a deliverable that breaks the
   [exact, regular file rule](#exact-regular-files) (for example
   `deliverable script.md is a symlink`).
+  An `animation` deliverable must live below `renders/` and an `export` one
+  below `export/`, the folders their approvals bind; otherwise `validate`
+  reports `deliverable <path> is outside <folder>/`.
 
 ### Exact, regular files
 
 Every file of a phase that the checks read or an approval binds (the
-deliverables of every phase, `storyboard.md`, `storyboard.json`, `images/*`) and
+deliverables of every phase, `storyboard.md`, `storyboard.json`, `images/*`,
+`renders/*`, `export/*`) and
 `channel.yaml` must be a regular file whose path matches, byte for byte, the name
 the reader asks for, which is the name Git records: each part of the path must be
 a directory entry with exactly that name, so a case-insensitive file system never
