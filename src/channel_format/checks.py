@@ -30,6 +30,7 @@ from channel_format import formats
 from channel_format.contract import (
     CheckResult,
     CheckSpec,
+    channel_contract,
     checks_for,
     fixed_files,
     thresholds,
@@ -64,6 +65,11 @@ TOPIC: Final = "topic.md"
 TOPIC_FIELDS: Final = ("topic", "angle", "audience")
 RESEARCH: Final = "research.md"
 SCRIPT: Final = "script.md"
+SCRIPT_JSON: Final = "script.json"
+SCRIPT_MD_MISMATCH: Final = (
+    f"{SCRIPT} does not match `channel-format script-md` output; "
+    "regenerate it, never edit it by hand"
+)
 REVIEW: Final = "review.md"
 MUSIC: Final = "music.yaml"
 POST_VIDEO: Final = "post/final.mp4"
@@ -132,6 +138,12 @@ def _fmt(value: float) -> str:
     return f"{value:g}"
 
 
+def _mss(seconds: float) -> str:
+    """`m:ss`, rounded to the nearest second."""
+    total = round(seconds)
+    return f"{total // 60}:{total % 60:02d}"
+
+
 class _Run:
     def __init__(
         self,
@@ -141,7 +153,9 @@ class _Run:
         library: AssetLibrary | None,
         tools: Tools,
         others: Sequence[Video],
+        version: int = 3,
     ) -> None:
+        self.version = version
         self.others = others
         self.folder = folder
         self.video = video
@@ -204,6 +218,21 @@ class _Run:
         if low <= seconds <= high:
             return ""
         return f"duration {seconds:.1f}s outside {_fmt(low)}-{_fmt(high)}s"
+
+    def in_range_mss(self, values: dict[str, ThresholdValue], seconds: float) -> str:
+        low = _number(values["min_duration_s"])
+        high = _number(values["max_duration_s"])
+        if low <= seconds <= high:
+            return ""
+        return f"duration {_mss(seconds)} outside {_mss(low)}-{_mss(high)}"
+
+    def beats(self) -> list[formats.Beat]:
+        return formats.beats(formats.read_text(self.folder, SCRIPT_JSON))
+
+    def script_structure(self) -> list[str]:
+        if self.version >= 5:
+            return list(dict.fromkeys(b.block for b in self.beats()))
+        return formats.script_blocks(formats.read_text(self.folder, SCRIPT))
 
     def storyboard(self) -> list[formats.Scene]:
         return formats.scenes(formats.read_text(self.folder, "storyboard.md"))
@@ -298,7 +327,7 @@ class _Run:
             return f"claims without a source: {'; '.join(uncited)}" if uncited else ""
         if key == (Phase.SCRIPT, "follows_structure"):
             structure = _names(values["structure"])
-            blocks = formats.script_blocks(formats.read_text(self.folder, SCRIPT))
+            blocks = self.script_structure()
             missing = [b for b in structure if b not in blocks]
             if missing:
                 return f"missing blocks: {', '.join(missing)}"
@@ -306,6 +335,16 @@ class _Run:
             if positions != sorted(positions):
                 return f"blocks out of order, expected {', '.join(structure)}"
             return ""
+        if key == (Phase.SCRIPT, "duration_in_range") and self.version >= 5:
+            seconds = formats.estimated_duration_s(
+                self.beats(), values["words_per_minute"]
+            )
+            reason = self.in_range_mss(values, seconds)
+            return f"estimated {reason}" if reason else ""
+        if key == (Phase.SCRIPT, "script_md_matches"):
+            expected = formats.script_markdown(self.beats())
+            found = formats.read_text(self.folder, SCRIPT)
+            return "" if found == expected else SCRIPT_MD_MISMATCH
         if key == (Phase.SCRIPT, "duration_in_range"):
             words = formats.script_words(formats.read_text(self.folder, SCRIPT))
             per_minute = _number(values["words_per_minute"])
@@ -554,7 +593,7 @@ def run_checks(
 
     `verdicts` must come from the phase's in-force approval only (`verify`).
     """
-    run = _Run(folder, video, phase, library, tools, others)
+    run = _Run(folder, video, phase, library, tools, others, channel_contract(channel))
     mode = channel.media_checks if channel else None
     results: list[CheckResult] = []
     for check in checks_for(phase, channel):

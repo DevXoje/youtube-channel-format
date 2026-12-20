@@ -16,6 +16,7 @@ from channel_format.contract import (
     active_approvals,
     advance,
     approve,
+    checks_for,
     contract_document,
     evaluate,
     reject,
@@ -55,14 +56,17 @@ def full_channel() -> Channel:
             "prefix": "c",
             "id": "c",
             "name": "C",
-            "contract": 4,
+            "contract": 5,
             "thresholds": thresholds,
         }
     )
 
 
-def passing(phase: Phase) -> list[CheckResult]:
-    return [CheckResult(check.id, True) for check in spec(phase).checks]
+def passing(phase: Phase, channel: Channel | None = None) -> list[CheckResult]:
+    """Passing results for every check `phase` runs on `channel` (default: the
+    latest contract)."""
+    checks = checks_for(phase, channel or full_channel())
+    return [CheckResult(check.id, True) for check in checks]
 
 
 # --- schema ---------------------------------------------------------------
@@ -124,7 +128,7 @@ def test_missing_threshold_is_a_failing_check_not_a_default() -> None:
             "thresholds": {"script": {"min_duration_s": 240}},
         }
     )
-    results = evaluate(channel, Phase.SCRIPT, passing(Phase.SCRIPT))
+    results = evaluate(channel, Phase.SCRIPT, passing(Phase.SCRIPT, channel))
     assert results == (
         CheckResult(
             "duration_in_range",

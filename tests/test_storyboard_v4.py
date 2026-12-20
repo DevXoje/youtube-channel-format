@@ -360,4 +360,4 @@ def test_v4_channel_without_storyboard_json_fails(folder: Path) -> None:
 
 def test_unknown_contract_version_is_refused() -> None:
     with pytest.raises(ValueError):
-        channel(5, THRESHOLDS)
+        channel(6, THRESHOLDS)

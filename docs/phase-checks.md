@@ -65,6 +65,9 @@ file handed to `ffprobe`/`ffmpeg`) must be a regular file with exactly its name
 | `research` | `claims_cited` | `research.md` | `no claims in research.md` or `claims without a source: <claims>` |
 | `script` | `follows_structure` | `script.md` | `missing blocks: <names>` or `blocks out of order, expected <structure>` |
 | `script` | `duration_in_range` | `script.md` words | `estimated duration <s>s outside <min>-<max>s` |
+| `script` | `follows_structure` (contract 5) | `script.json` beat blocks | as above |
+| `script` | `duration_in_range` (contract 5) | `script.json` words ÷ `words_per_minute` × 60 + `hold_s` | `estimated duration <m:ss> outside <m:ss>-<m:ss>` |
+| `script` | `script_md_matches` (contract 5) | `script.json`, `script.md` | `script.md does not match \`channel-format script-md\` output; regenerate it, never edit it by hand` |
 | `script_review` | `no_blocking_findings` | `review.md` | `<n> blocking findings` |
 | `storyboard` | `script_coverage` | `storyboard.md`, `script.md` | `blocks without a scene`, `scenes for unknown blocks`, `scenes do not follow the script order` |
 | `storyboard` | `scene_assets` | `storyboard.md`, `AssetLibrary` | `unresolved assets: <ids>` |

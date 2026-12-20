@@ -592,6 +592,6 @@ def test_validate_accepts_a_media_deliverable_in_a_subfolder(
 
 
 def test_published_contract_document_is_unchanged() -> None:
-    """`reads` is internal: docs/contracts/phase-contract.v4.json stays put."""
-    path = Path(__file__).parent.parent / "docs/contracts/phase-contract.v4.json"
+    """`reads` is internal: docs/contracts/phase-contract.v5.json stays put."""
+    path = Path(__file__).parent.parent / "docs/contracts/phase-contract.v5.json"
     assert json.loads(path.read_text()) == contract_document()

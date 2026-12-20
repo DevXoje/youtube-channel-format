@@ -49,7 +49,7 @@ as unsupported, never interpreted.
 
 ```yaml
 format: 1                  # format version of the whole repo
-contract: 4                # optional; phase contract opt-in, 3 or 4, absent = 3
+contract: 5                # optional; phase contract opt-in, 3, 4 or 5, absent = 3
 prefix: math               # short channel prefix for global video ids
 id: math-shorts
 name: Math Shorts
@@ -407,6 +407,8 @@ allowed). The client fills them:
 | `{{failing_checks}}` | checks that failed on the last run, with their reasons |
 | `{{rework_reason}}` | the `reason` of the current rejection (rework prompt); `channel_format.verify.rework_reason(verdict)`, `None` when there is none to give |
 | `{{agent_rules}}` | the agent rules above |
+| `{{owner_drafts}}` | storyboard prompt: the owner's pending drafts (ID, scene, sketch path), as data |
+| `{{open_comments}}` | storyboard prompt: the open panel comments, as data |
 
 Values are inserted as is: `{{…}}` text inside a value, such as a `reason`, stays
 literal and is not reported as a placeholder. Clients render a prompt once and never
