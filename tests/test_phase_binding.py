@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from tests.gitkeys import git
 from tests.test_exact_files import STORYBOARD_FILES, VIDEO, World
 from tests.test_format_checks import RESEARCH, TOPIC, Library, png, write
 from tests.test_storyboard_v4 import BOARD, SCRIPT
@@ -18,6 +19,7 @@ from tests.test_storyboard_v4 import BOARD, SCRIPT
 from channel_format import formats
 from channel_format.checks import run_checks
 from channel_format.cli import main
+from channel_format.contract import contract_document
 from channel_format.repo import PHASES, Channel, Phase, Video, VideoState
 from channel_format.verify import verify_approvals
 
@@ -111,7 +113,7 @@ def test_advancing_the_phase_in_video_yaml_expires_no_approval(
 
 
 def test_an_approval_with_no_bound_file_never_counts(world: World) -> None:
-    """`export` checks read only its listing; with none, nothing is bound."""
+    """`export` binds `export/`; with no such folder, nothing is bound."""
     world.approve("export")
     assert Phase.EXPORT not in _in_force(world)
 
@@ -335,3 +337,261 @@ def test_check_reports_an_injected_script_md_variant(
     assert result["problem"] == (
         f"tree entry videos/{VIDEO}/Script.md collides with videos/{VIDEO}/script.md"
     )
+
+
+# #48: animation binds `renders/` and export binds `export/`, listed or not.
+
+MEDIA_FOLDER = {"animation": "renders", "export": "export"}
+
+
+def _media_world(world: World, phase: str, names: list[str]) -> None:
+    folder = MEDIA_FOLDER[phase]
+    for name in names:
+        write(world.folder, {f"{folder}/{name}": b"mp4"})
+    world.list_deliverables(phase, [f"{folder}/{names[0]}"])
+
+
+def _approve_with_verdict(world: World, phase: str, check: str) -> None:
+    world.approve(phase)
+    path = world.clone / "videos" / VIDEO / "approvals.yaml"
+    path.write_text(
+        path.read_text() + f"    checks:\n      {check}:\n        verdict: pass\n"
+    )
+    world.approve_file()
+
+
+def test_relisting_export_to_a_new_file_expires_the_approval_and_verdicts(
+    world: World,
+) -> None:
+    _media_world(world, "export", ["final.mp4"])
+    _approve_with_verdict(world, "export", "resolution")
+    assert (
+        "resolution"
+        in verify_approvals(world.clone, VIDEO, world.pins)
+        .in_force[Phase.EXPORT]
+        .checks
+    )
+    write(world.folder, {"export/alt.mp4": b"other"})
+    _relist(world, "export", "export/final.mp4", ["export/alt.mp4"])
+    world.edit("video.yaml")
+    assert Phase.EXPORT not in _in_force(world)
+
+
+@pytest.mark.parametrize("phase", ["animation", "export"])
+@pytest.mark.parametrize("listing", [["{folder}/alt.mp4"], [], None])
+def test_an_unlisted_media_file_still_binds_its_approval(
+    world: World, phase: str, listing: list[str] | None
+) -> None:
+    """RED before #48: the listing could unbind the file the verdicts are about."""
+    folder = MEDIA_FOLDER[phase]
+    _media_world(world, phase, ["final.mp4", "alt.mp4"])
+    world.approve(phase)
+    assert Phase(phase) in _in_force(world)
+    if listing == []:
+        path = world.folder / "video.yaml"
+        block = f"  {phase}:\n    - {folder}/final.mp4\n"
+        path.write_text(path.read_text().replace(block, f"  {phase}: []\n", 1))
+    else:
+        names = None if listing is None else [n.format(folder=folder) for n in listing]
+        _relist(world, phase, f"{folder}/final.mp4", names)
+    world.edit("video.yaml")
+    assert Phase(phase) in _in_force(world)
+    world.edit(f"{folder}/final.mp4")
+    assert Phase(phase) not in _in_force(world)
+
+
+@pytest.mark.parametrize("phase", ["animation", "export"])
+def test_a_symlink_in_the_media_folder_leaves_no_approval(
+    world: World, phase: str
+) -> None:
+    folder = MEDIA_FOLDER[phase]
+    _media_world(world, phase, ["final.mp4"])
+    (world.folder / folder / "link.mp4").symlink_to("final.mp4")
+    world.approve(phase)
+    assert Phase(phase) not in _in_force(world)
+
+
+def test_a_case_variant_in_renders_expires_the_animation_approval(
+    world: World,
+) -> None:
+    _media_world(world, "animation", ["s1.mp4"])
+    world.approve("animation")
+    assert Phase.ANIMATION in _in_force(world)
+    world.inject(f"videos/{VIDEO}/renders/S1.mp4", b"other")
+    assert Phase.ANIMATION not in _in_force(world)
+
+
+OUTSIDE = "deliverable {name} is outside {folder}/"
+
+
+@pytest.mark.parametrize(
+    ("phase", "listed", "name", "reason"),
+    [
+        ("animation", "renders/s1.mp4", "export/s1.mp4", OUTSIDE),
+        ("animation", "renders/s1.mp4", "s1.mp4", OUTSIDE),
+        ("export", "export/final.mp4", "post/final.mp4", OUTSIDE),
+        ("export", "export/final.mp4", "Export/final.mp4", OUTSIDE),
+        (
+            "export",
+            "export/final.mp4",
+            "renders/../export/final.mp4",
+            "must be a relative path inside the video folder",
+        ),
+    ],
+)
+def test_validate_rejects_a_media_deliverable_outside_its_folder(
+    world: World,
+    capsys: pytest.CaptureFixture[str],
+    phase: str,
+    listed: str,
+    name: str,
+    reason: str,
+) -> None:
+    write(world.folder, {listed: b"mp4"})
+    if ".." not in name and name.lower() != listed.lower():
+        write(world.folder, {name: b"mp4"})
+    world.list_deliverables(phase, [name])
+    capsys.readouterr()
+    assert main(["validate", str(world.clone)]) == 1
+    expected = reason.format(name=name, folder=MEDIA_FOLDER[phase])
+    assert expected in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("phase", "listed", "edited"),
+    [
+        ("narration", "narration/s1.wav", "narration/s1.wav"),
+        ("post_production", "post/final.mp4", "post/final.mp4"),
+        ("post_production", "music.yaml", "music.yaml"),
+    ],
+)
+def test_narration_and_post_production_bind_their_files_unlisted(
+    world: World, phase: str, listed: str, edited: str
+) -> None:
+    """Regression for #48: their checks already read the folder or files."""
+    write(world.folder, {listed: b"data"})
+    world.list_deliverables(phase, [listed])
+    world.approve(phase)
+    assert Phase(phase) in _in_force(world)
+    _relist(world, phase, listed, None)
+    world.edit("video.yaml")
+    assert Phase(phase) in _in_force(world)
+    world.edit(edited)
+    assert Phase(phase) not in _in_force(world)
+
+
+# #48 verifier probes: no listing change or commit sequence keeps an
+# animation/export approval in force once its media changes.
+
+
+@pytest.mark.parametrize("contract", [3, 4])
+@pytest.mark.parametrize("phase", ["animation", "export"])
+@pytest.mark.parametrize("change", ["add", "edit", "delete_file", "delete_folder"])
+def test_any_change_in_the_media_folder_expires_the_approval(
+    world: World, contract: int, phase: str, change: str
+) -> None:
+    folder = MEDIA_FOLDER[phase]
+    if contract == 4:
+        world.contract_4()
+    _media_world(world, phase, ["final.mp4", "alt.mp4"])
+    world.approve(phase)
+    assert Phase(phase) in _in_force(world)
+    media = world.folder / folder
+    if change == "add":
+        write(world.folder, {f"{folder}/extra.mp4": b"new"})
+    elif change == "edit":
+        (media / "alt.mp4").write_bytes(b"other")
+    elif change == "delete_file":
+        (media / "alt.mp4").unlink()
+    else:
+        _relist(world, phase, f"{folder}/final.mp4", None)
+        for child in media.iterdir():
+            child.unlink()
+        media.rmdir()
+    git(world.clone, "add", "-A")
+    git(world.clone, "commit", "-qm", "agent changes media")
+    assert Phase(phase) not in _in_force(world)
+
+
+@pytest.mark.parametrize(
+    ("phase", "variant"),
+    [
+        ("export", "Export/final.mp4"),
+        ("export", "EXPORT/alt.mp4"),
+        ("animation", "Renders/s1.mp4"),
+        ("animation", "renderſ/s1.mp4"),
+    ],
+)
+def test_a_folder_name_variant_in_the_tree_expires_the_approval(
+    world: World, phase: str, variant: str
+) -> None:
+    """A case-insensitive checkout would show the variant's bytes under the
+    bound folder while `git log -- <folder>` watches another path."""
+    names = ["s1.mp4"] if phase == "animation" else ["final.mp4"]
+    _media_world(world, phase, names)
+    world.approve(phase)
+    assert Phase(phase) in _in_force(world)
+    world.inject(f"videos/{VIDEO}/{variant}", b"swapped")
+    assert Phase(phase) not in _in_force(world)
+
+
+@pytest.mark.parametrize("phase", ["animation", "export"])
+def test_a_symlinked_media_folder_leaves_no_approval(world: World, phase: str) -> None:
+    folder = MEDIA_FOLDER[phase]
+    write(world.folder, {f"real/{folder}/final.mp4": b"mp4"})
+    (world.folder / folder).symlink_to(f"real/{folder}")
+    world.approve(phase)
+    assert Phase(phase) not in _in_force(world)
+
+
+@pytest.mark.parametrize(
+    ("phase", "name", "reason"),
+    [
+        ("export", "export", "deliverable export is outside export/"),
+        ("animation", "renders", "deliverable renders is outside renders/"),
+        (
+            "export",
+            "./export/final.mp4",
+            "deliverable ./export/final.mp4 is not a relative path inside the folder",
+        ),
+        (
+            "animation",
+            "../renders/s1.mp4",
+            "must be a relative path inside the video folder",
+        ),
+        (
+            "animation",
+            "renders/../export/final.mp4",
+            "must be a relative path inside the video folder",
+        ),
+    ],
+)
+def test_validate_rejects_odd_media_listings(
+    world: World,
+    capsys: pytest.CaptureFixture[str],
+    phase: str,
+    name: str,
+    reason: str,
+) -> None:
+    write(world.folder, {"export/final.mp4": b"mp4", "renders/s1.mp4": b"mp4"})
+    world.list_deliverables(phase, [name])
+    capsys.readouterr()
+    assert main(["validate", str(world.clone)]) == 1
+    assert reason in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("phase", ["animation", "export"])
+def test_validate_accepts_a_media_deliverable_in_a_subfolder(
+    world: World, capsys: pytest.CaptureFixture[str], phase: str
+) -> None:
+    folder = MEDIA_FOLDER[phase]
+    write(world.folder, {f"{folder}/cuts/final.mp4": b"mp4"})
+    world.list_deliverables(phase, [f"{folder}/cuts/final.mp4"])
+    capsys.readouterr()
+    assert main(["validate", str(world.clone)]) == 0
+
+
+def test_published_contract_document_is_unchanged() -> None:
+    """`reads` is internal: docs/contracts/phase-contract.v4.json stays put."""
+    path = Path(__file__).parent.parent / "docs/contracts/phase-contract.v4.json"
+    assert json.loads(path.read_text()) == contract_document()

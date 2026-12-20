@@ -350,12 +350,13 @@ class World:
             )
         )
         self.folder = self.clone / "videos" / VIDEO
-        (self.folder / "final.mp4").write_bytes(b"video v1")
+        (self.folder / "export").mkdir()
+        (self.folder / "export/final.mp4").write_bytes(b"video v1")
         yaml = (self.folder / "video.yaml").read_text()
         yaml = yaml.replace("phase: script_review", "phase: export").replace(
             "state: awaiting_approval", "state: awaiting_approval"
         )
-        yaml = yaml.replace("assets:", "  export:\n    - final.mp4\nassets:")
+        yaml = yaml.replace("assets:", "  export:\n    - export/final.mp4\nassets:")
         (self.folder / "video.yaml").write_text(yaml)
         keys = tmp_path / "keys"
         self.approver = make_key(keys, "approver")
@@ -493,7 +494,7 @@ def test_never_counts_verdict_of_an_expired_approval(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world.sign(world.approver, **ALL_PASS)
-    (world.folder / "final.mp4").write_bytes(b"video v2")
+    (world.folder / "export/final.mp4").write_bytes(b"video v2")
     git(world.clone, "add", "-A")
     git(world.clone, "commit", "-qm", "new export")
     assert world.check(capsys, world.pin) == ALL_PENDING
