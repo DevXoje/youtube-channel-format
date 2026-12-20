@@ -252,14 +252,17 @@ def tree_entries(clone: Path) -> list[str]:
     return [path for path in tree.split("\0") if path]
 
 
-def _deliverable_commits(
+def deliverable_commits(
     clone: Path,
     repo: ChannelRepo,
     video: Video,
-    approved: Iterable[Phase],
-    problems: list[str],
-) -> dict[Phase, str]:
-    """The last commit touching each phase's bound files; empty without Git.
+    approved: Iterable[Phase] = (),
+) -> tuple[dict[Phase, str], list[str]]:
+    """The last commit touching each phase's bound files, and the problems
+    that left a phase without one; both empty without Git.
+
+    This is the binding `verify_approvals` uses: a client signing an approval
+    binds the same commit the agent holds in force (#44).
 
     Each phase listed in `video.yaml` or `approved` binds `checks.bound_files`:
     its listing and the fixed files its checks read, so an unsigned listing
@@ -275,8 +278,9 @@ def _deliverable_commits(
     (such as `videoſ/<id>/script.md`): a case-insensitive checkout would show
     its content under the bound name while the binding watches another path.
     """
+    problems: list[str] = []
     if not (clone / ".git").exists():
-        return {}
+        return {}, problems
     contract = _bound_contract(clone, repo)
     folder = clone / VIDEOS_DIR / video.id
     entries = tree_entries(clone)
@@ -303,7 +307,7 @@ def _deliverable_commits(
         commit = git_output(clone, "log", "-1", "--format=%H", "HEAD", "--", *paths)
         if commit.strip():
             commits[phase] = commit.strip()
-    return commits
+    return commits, problems
 
 
 def _signed_split(
@@ -359,10 +363,9 @@ def verify_approvals(clone: Path, video_id: str, pins: Iterable[str]) -> AgentVe
     else:
         split = split_by_history(clone, video_id, video.approvals, lambda _: True)
     approved = {r.phase for r in split.records if r.decision is Decision.APPROVED}
-    verdict.in_force = active_approvals(
-        split.records,
-        _deliverable_commits(clone, repo, video, approved, verdict.problems),
-    )
+    commits, problems = deliverable_commits(clone, repo, video, approved)
+    verdict.problems.extend(problems)
+    verdict.in_force = active_approvals(split.records, commits)
     verdict.ignored = split.unsigned
     verdict.removed = split.removed
     verdict.rejection = current_rejection(split.records)
@@ -406,6 +409,7 @@ __all__ = [
     "GitError",
     "describe",
     "current_rejection",
+    "deliverable_commits",
     "fingerprint",
     "rework_reason",
     "tree_entries",
