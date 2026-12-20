@@ -1,6 +1,9 @@
 # 0003. Manual media checks recorded in signed approvals
 
 Status: accepted (issue #20, part of #1). The owner decided A and B below.
+Superseded in part by [ADR-0006](0006-unsigned-approvals.md): without pins the
+signature check is off, so verdicts of unsigned, committed, in-force approvals
+count.
 
 ## Context
 

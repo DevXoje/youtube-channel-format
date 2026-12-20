@@ -10,8 +10,7 @@ Agents write it; the client you use to approve phases writes only
 1. Edit `channel.yaml`: set `prefix` (lowercase letters and digits, at most 8),
    `id` and `name`, add your `brand` asset IDs and tune the `thresholds`. A check
    whose threshold is missing fails; there are no defaults.
-2. Add your approver public keys to `.channel-format/allowed_signers` (see the spec).
-3. Each video goes in its own folder `videos/<video-id>/` with a `video.yaml`.
+2. Each video goes in its own folder `videos/<video-id>/` with a `video.yaml`.
 
 ## Prompts
 

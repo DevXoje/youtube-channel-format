@@ -63,9 +63,11 @@ def _parser() -> argparse.ArgumentParser:
         "verify",
         description=(
             "Print, as JSON, the approvals in force for one video of a channel repo "
-            f"clone. Keys come from {SIGNERS_FILE} but only pinned ones are used "
-            "(ADR-0002); with none, no approval counts. Also prints the current "
-            "signed rejection with its reason, or null."
+            "clone. Without pins the signature check is off: every record a commit "
+            "introduced counts (ADR-0006). With pins, keys come from "
+            f"{SIGNERS_FILE} but only pinned ones are used (ADR-0002); with none, "
+            "no approval counts. Also prints the current rejection with its "
+            "reason, or null."
         ),
     )
     verify.add_argument("repo", type=Path, help="channel repo clone")
@@ -77,8 +79,9 @@ def _parser() -> argparse.ArgumentParser:
             "Run the phase checks of a channel repo clone and print the results as "
             "JSON; exit 1 when any check fails. Defaults: every video, each at its "
             "current phase. Media checks run in the channel's media_checks mode: "
-            "manual takes the owner's verdicts only from signed, in-force "
-            "approvals (pinned keys, as in verify) and is pending without one; "
+            "manual takes the owner's verdicts only from in-force approvals (as "
+            "in verify: signed by a pinned key when pins are given) and is "
+            "pending without one; "
             "tool is disabled for now. Asset resolution needs an asset library, "
             "so it fails here. With .git, a video fails with a problem when a Git "
             "tree entry at HEAD folds (case, Unicode form) onto a file its checks "
@@ -119,7 +122,7 @@ def _validate(clone: Path) -> int:
 def _verdicts(
     clone: Path, video: Video, phase: Phase, pins: list[str], mode: str | None
 ) -> Mapping[str, ManualCheck]:
-    """Manual verdicts of the phase's signed, in-force approval; else none."""
+    """Manual verdicts of the phase's in-force approval (`verify`); else none."""
     if mode != "manual" or not any(c.media for c in spec(phase).checks):
         return {}
     approval = verify_approvals(clone, video.id, pins).in_force.get(phase)
@@ -265,6 +268,7 @@ def main(
         print(f"cannot read git history: {error}", file=sys.stderr)
         return 1
     output = {
+        "signature_check": verdict.signature_check,
         "approvals": [
             {
                 "phase": phase.value,
